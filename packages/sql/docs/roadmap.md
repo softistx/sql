@@ -17,7 +17,7 @@ The same plan is kept at the repository root. What a consumer of `@softistx/sql`
 
 ## Next
 
-- A transactional outbox and LISTEN/NOTIFY.
+- A transactional outbox and LISTEN/NOTIFY: see the [outbox guide](outbox.md).
 
 ## Later
 

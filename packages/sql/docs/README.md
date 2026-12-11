@@ -8,3 +8,4 @@ In design. The plan is in the [roadmap](roadmap.md).
 - [Testing](testing.md): ephemeral databases per spec file, cloned from a template.
 - [Relations](relations.md): `relations`, nested `with` in one statement, the batch loader.
 - [Repositories](repositories.md): tenant scope with RLS, soft delete, actors, versions, cursor pagination.
+- [Outbox](outbox.md): transactional outbox, LISTEN/NOTIFY relay, Redis queue adapter.

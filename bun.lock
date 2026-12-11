@@ -20,13 +20,20 @@
         "sql": "./dist/migrate/cli.js",
       },
       "devDependencies": {
+        "@softistx/telemetry": "^0.5.1",
         "@types/bun": "^1.4.5",
         "zod": "^4.6.7",
       },
       "peerDependencies": {
+        "@softistx/redis": ">=0.24.0",
+        "@softistx/telemetry": "^0.5.0",
         "typescript": "^6.0.3 || ^7.0.0",
         "zod": "^4.0.0",
       },
+      "optionalPeers": [
+        "@softistx/redis",
+        "@softistx/telemetry",
+      ],
     },
   },
   "overrides": {
@@ -102,6 +109,8 @@
     "@pnpm/deps.graph-sequencer": ["@pnpm/deps.graph-sequencer@1100.0.1", "", {}, "sha512-pOr5+q1fLYKwFN3LAJuGZEnfXDcQ73zqgDHMtGy+K+uIoUqyY+6MeDCWFwfu+4EFuq76I5EPFofoNAI+Bmmq4A=="],
 
     "@softistx/sql": ["@softistx/sql@workspace:packages/sql"],
+
+    "@softistx/telemetry": ["@softistx/telemetry@0.5.1", "", { "peerDependencies": { "typescript": "^6.0.3 || ^7.0.0" }, "optionalPeers": ["typescript"] }, "sha512-wYY3DfvvYcM+ufUwbiWRs5FbcrzE0ebKS32p0RtuykpyCHr/vOgTr7rISenmZLMLrfRspgQadxIksWhJ5J+teA=="],
 
     "@types/bun": ["@types/bun@1.4.5", "", { "dependencies": { "bun-types": "1.4.5" } }, "sha512-DpgwNI9z0L1S0gtb45QLCWgwCUcMLnsHYMJHQvpNj7erGiCGBvpggltAIeARrtobNMKMuy0UP7i56tKKgwFs/Q=="],
 
