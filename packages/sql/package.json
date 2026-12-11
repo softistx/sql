@@ -19,7 +19,12 @@
 			"import": "./dist/index.js",
 			"default": "./dist/index.js"
 		},
-		"./package.json": "./package.json"
+		"./package.json": "./package.json",
+		"./migrate": {
+			"types": "./dist/migrate/index.d.ts",
+			"import": "./dist/migrate/index.js",
+			"default": "./dist/migrate/index.js"
+		}
 	},
 	"keywords": [
 		"postgresql",
@@ -43,7 +48,9 @@
 	},
 	"nxgt": {
 		"entrypoints": [
-			"src/index.ts"
+			"src/index.ts",
+			"src/migrate/index.ts",
+			"src/migrate/cli.ts"
 		]
 	},
 	"devDependencies": {
@@ -53,5 +60,8 @@
 	"peerDependencies": {
 		"zod": "^4.0.0",
 		"typescript": "^6.0.3 || ^7.0.0"
+	},
+	"bin": {
+		"sql": "./dist/migrate/cli.js"
 	}
 }

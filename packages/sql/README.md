@@ -74,3 +74,23 @@ await db.close();
 See the [connection guide](https://github.com/softistx/sql/blob/develop/packages/sql/docs/connection.md).
 
 MIT
+
+## Migrations
+
+Generated SQL diffs, a committed snapshot and an advisory-locked, checksummed
+runner. Destructive steps are written commented out for review.
+
+```sh
+sql migrate:generate --schema src/schema.ts --out db/migrations --name add_notes
+sql migrate:check    --schema src/schema.ts --out db/migrations   # fails on drift
+sql migrate:run      --url "$DATABASE_URL" --dir db/migrations    # one-shot service
+```
+
+```ts
+import { migrate } from '@softistx/sql/migrate';
+
+await migrate({ url: process.env.DATABASE_URL!, dir: 'db/migrations' });
+```
+
+TypeScript data migrations (`<timestamp>_<name>.ts` exporting `up(tx)`) run in
+the same queue. See [docs/migrations.md](docs/migrations.md).
