@@ -1,3 +1,5 @@
+import type { Instrument } from './instrument';
+
 export type IsolationLevel =
 	| 'read committed'
 	| 'repeatable read'
@@ -53,4 +55,6 @@ export interface DbOptions {
 	readonly idleTimeoutSeconds?: number;
 	readonly connectionTimeoutSeconds?: number;
 	readonly tls?: boolean;
+	/** Wraps every query and transaction: tracing, timings. See `@softistx/sql/telemetry`. */
+	readonly instrument?: Instrument;
 }
