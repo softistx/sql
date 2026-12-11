@@ -1,0 +1,8 @@
+{
+	"name": "sql",
+	"displayName": "sql",
+	"description": "For applications that use @softistx/sql: a skill that points at the README and docs the package ships. An agent upgrades an app between two versions from the CHANGELOG.",
+	"author": {
+		"name": "softistx"
+	}
+}

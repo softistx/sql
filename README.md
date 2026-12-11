@@ -24,6 +24,18 @@ A Bun-native ORM for PostgreSQL, built on `Bun.SQL`. It is type-safe out of the 
 
 PostgreSQL only. Bun only.
 
+## Development
+
+```sh
+bun install
+bun run lint
+bun run typecheck   # bun check
+bun run build
+bun run test
+```
+
+See [AGENTS.md](AGENTS.md) for the design decisions and house rules.
+
 ## License
 
 MIT
