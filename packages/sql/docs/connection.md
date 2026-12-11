@@ -83,4 +83,4 @@ try {
 
 ## Running the specs
 
-The specs need PostgreSQL. `bun run db:up` starts `postgres:17-alpine` on port 54329 (`bun run db:down` stops it). Set `SQL_TEST_URL` to use another server; without a reachable database the specs skip with a message.
+The specs need PostgreSQL. `bun run db:up` starts `postgres:17-alpine` on port 54329 (`bun run db:down` stops it). Set `SQL_TEST_URL` to use another server; without a reachable database the specs skip with a message. For specs of your own code, see the [testing guide](testing.md).

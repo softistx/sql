@@ -41,11 +41,14 @@ function columnOf(t: AnyTable, key: string): AnyColumn {
 const dbNameOf = (t: AnyTable, key: string): string =>
 	columnOf(t, key).meta.dbName ?? (refsOf(t)[key] as ColRef).dbName;
 
-/** Writes one value: an expression inline, a JSON value as `$n::jsonb`, the rest as a parameter. */
+/**
+ * Writes one value: an expression inline, a JSON value as `$n::jsonb`, the rest as a parameter.
+ * A JSON value is bound as is: Bun.SQL encodes it, and a pre-stringified one would be stored as a JSON string.
+ */
 function writeValue(column: AnyColumn, value: unknown, ctx: ParamCtx): string {
 	if (value instanceof Expr) return value.build(ctx);
 	if (column.meta.sqlType === 'jsonb' && value !== null) {
-		return `${ctx.push(JSON.stringify(value))}::jsonb`;
+		return `${ctx.push(value)}::jsonb`;
 	}
 	return ctx.push(value);
 }

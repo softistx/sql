@@ -12,10 +12,10 @@ What a consumer of `@softistx/sql` gets, in order. No dates. The package ships a
 - Migrations as generated, reviewed SQL files that only grow, applied under an advisory lock.
 - Repositories with tenant scope, soft delete, actors, optimistic versions and cursor pagination.
 - Relations loaded in one statement and returned as a typed tree.
+- A test harness that gives each test file its own ephemeral database.
 
 ## Next
 
-- A test harness that gives each test file its own ephemeral database.
 - Typed JSONB columns and full-text search.
 - A transactional outbox and LISTEN/NOTIFY.
 
