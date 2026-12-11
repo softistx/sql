@@ -8,3 +8,12 @@ export type {
 	TransactionOptions,
 	Tx,
 } from './types';
+export {
+	composeInstruments,
+	type Instrument,
+	type QueryInfo,
+	type SlowQuery,
+	type SlowQueryOptions,
+	slowQueryLogger,
+	type TransactionInfo,
+} from './instrument';

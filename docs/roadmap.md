@@ -21,7 +21,7 @@ What a consumer of `@softistx/sql` gets, in order. No dates. The package ships a
 
 ## Later
 
-- A 1.0 with complete docs, guides and troubleshooting, and telemetry spans around every statement.
+- A 1.0 with complete docs, guides and troubleshooting.
 
 ## Not planned
 
