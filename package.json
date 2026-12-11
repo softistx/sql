@@ -20,6 +20,8 @@
 		"verify:artifacts": "bun run scripts/verify-artifacts.ts",
 		"changeset:private": "bun run scripts/check-changesets.ts",
 		"changeset:status": "changeset status --since=origin/develop",
+		"db:up": "docker compose up -d --wait",
+		"db:down": "docker compose down -v",
 		"plugins:index": "bun run scripts/plugin-index.ts"
 	},
 	"devDependencies": {
