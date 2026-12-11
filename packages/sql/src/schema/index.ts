@@ -11,6 +11,7 @@ export {
 	jsonb,
 	numeric,
 	type ReferentialAction,
+	searchVector,
 	text,
 	timestamptz,
 	uuid,
@@ -30,6 +31,12 @@ export {
 	unique,
 } from './indexes';
 export { toSnakeCase } from './naming';
+export type {
+	SearchConfig,
+	SearchSource,
+	SearchSpec,
+	SearchWeight,
+} from './search';
 export {
 	type AnyTable,
 	type ColumnMap,

@@ -41,6 +41,7 @@ export function cte<
 			default: undefined,
 			dbName: alias,
 			enumValues: undefined,
+			generated: undefined,
 			references: undefined,
 		});
 	}

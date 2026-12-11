@@ -13,10 +13,10 @@ The same plan is kept at the repository root. What a consumer of `@softistx/sql`
 - Repositories with tenant scope, soft delete, actors, optimistic versions and cursor pagination.
 - Relations loaded in one statement and returned as a typed tree.
 - A test harness that gives each test file its own ephemeral database.
+- Typed JSONB columns with path operators, and full-text search over generated `tsvector` columns with `unaccent`, language dictionaries, a GIN index and ranked `search()`.
 
 ## Next
 
-- Typed JSONB columns and full-text search.
 - A transactional outbox and LISTEN/NOTIFY.
 
 ## Later

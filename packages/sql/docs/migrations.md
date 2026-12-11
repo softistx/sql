@@ -121,7 +121,7 @@ await migrate({ url: process.env.DATABASE_URL!, dir: 'db/migrations' });
 ## Limits
 
 - No automatic rename detection, no enum value reordering, no views, triggers,
-  row-level security or extensions in the diff yet.
+  row-level security in the diff yet; the only extension it emits is `unaccent`, for search vectors.
 - A column type change emits `using "col"::type`; a conversion that needs more
   is edited by hand in the generated file before it is committed.
 - One schema (`public` by default search path); no down migrations.

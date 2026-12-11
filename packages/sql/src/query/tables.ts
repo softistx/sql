@@ -1,7 +1,7 @@
 import type { z } from 'zod';
 import { type AnyTable, type ColRef, metaOf, type tableMeta } from '../schema';
 import { quote } from './context';
-import type { Agg } from './expr';
+import type { Agg, Computed } from './expr';
 
 /** The TypeScript name a table was declared with. */
 export type NameOf<T extends AnyTable> = T[typeof tableMeta]['name'];
@@ -17,7 +17,7 @@ export function refsOf(t: AnyTable): Record<string, ColRef> {
 
 export const tableSql = (t: AnyTable): string => quote(metaOf(t).dbName);
 
-export type Field = ColRef | Agg;
+export type Field = ColRef | Agg | Computed;
 export type Fields = Readonly<Record<string, Field>>;
 
 /** One table of a query and whether its rows may be absent (left join). */

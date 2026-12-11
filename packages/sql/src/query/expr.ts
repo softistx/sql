@@ -46,6 +46,25 @@ export class Agg<T = unknown> extends Expr {
 	}
 }
 
+/** A computed value (a JSON path, a rank): its SQL, and the schema of what it yields. */
+export class Computed<T = unknown> extends Expr {
+	declare readonly phantom: { readonly type: T };
+	constructor(
+		private readonly write: (ctx: ParamCtx) => string,
+		private readonly resolve: (
+			columnSchema: (ref: ColRef) => z.ZodType,
+		) => z.ZodType,
+	) {
+		super();
+	}
+	build(ctx: ParamCtx): string {
+		return this.write(ctx);
+	}
+	schema(columnSchema: (ref: ColRef) => z.ZodType): z.ZodType {
+		return this.resolve(columnSchema);
+	}
+}
+
 /** Anything with a type: a column reference or an aggregate. */
 export interface Typed<T> {
 	readonly phantom: { readonly type: T };

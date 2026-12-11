@@ -6,6 +6,8 @@ export interface IndexDefinition {
 	readonly columns: readonly ColRef[];
 	readonly unique: boolean;
 	readonly where: SqlExpression | undefined;
+	/** The access method (`gin`, `gist`, `brin`…); `btree` when absent. */
+	readonly method: string | undefined;
 }
 
 /** An index over one or more columns; `.unique()` and `.where()` refine it. */
@@ -15,19 +17,49 @@ export class IndexBuilder implements IndexDefinition {
 		readonly name: string | undefined = undefined,
 		readonly unique: boolean = false,
 		readonly where: SqlExpression | undefined = undefined,
+		readonly method: string | undefined = undefined,
 	) {}
 
 	isUnique(): IndexBuilder {
-		return new IndexBuilder(this.columns, this.name, true, this.where);
+		return new IndexBuilder(
+			this.columns,
+			this.name,
+			true,
+			this.where,
+			this.method,
+		);
 	}
 
 	/** Makes it a partial index: only the rows matching the predicate. */
 	filter(predicate: SqlExpression): IndexBuilder {
-		return new IndexBuilder(this.columns, this.name, this.unique, predicate);
+		return new IndexBuilder(
+			this.columns,
+			this.name,
+			this.unique,
+			predicate,
+			this.method,
+		);
 	}
 
 	named(name: string): IndexBuilder {
-		return new IndexBuilder(this.columns, name, this.unique, this.where);
+		return new IndexBuilder(
+			this.columns,
+			name,
+			this.unique,
+			this.where,
+			this.method,
+		);
+	}
+
+	/** The access method: `gin` for a jsonb column or a search vector. */
+	using(method: 'btree' | 'hash' | 'gin' | 'gist' | 'brin'): IndexBuilder {
+		return new IndexBuilder(
+			this.columns,
+			this.name,
+			this.unique,
+			this.where,
+			method,
+		);
 	}
 }
 
