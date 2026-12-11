@@ -35,6 +35,13 @@ export interface CheckSnapshot {
 	readonly expression: string;
 }
 
+/** Row-level security on a tenant column: rows are visible when it equals `app.tenant`. */
+export interface RowSecuritySnapshot {
+	readonly column: string;
+	/** The SQL type of the column, the policy casts the setting to it. */
+	readonly type: string;
+}
+
 export interface TableSnapshot {
 	readonly name: string;
 	readonly columns: readonly ColumnSnapshot[];
@@ -43,6 +50,8 @@ export interface TableSnapshot {
 	readonly indexes: readonly IndexSnapshot[];
 	readonly foreignKeys: readonly ForeignKeySnapshot[];
 	readonly checks: readonly CheckSnapshot[];
+	/** Present for a tenant table; absent in snapshots written before. */
+	readonly rowSecurity?: RowSecuritySnapshot;
 }
 
 /** A JSON description of the schema: what the last migration left in the database. */
@@ -129,6 +138,8 @@ function snapshotTable(t: AnyTable): TableSnapshot {
 			...(ix.where === undefined ? {} : { where: ix.where.text }),
 		};
 	});
+	const tenantColumn =
+		meta.tenant === undefined ? undefined : names.get(meta.tenant);
 	return {
 		name,
 		columns,
@@ -137,6 +148,14 @@ function snapshotTable(t: AnyTable): TableSnapshot {
 		indexes,
 		foreignKeys,
 		checks,
+		...(meta.tenant === undefined || tenantColumn === undefined
+			? {}
+			: {
+					rowSecurity: {
+						column: tenantColumn,
+						type: meta.columns[meta.tenant]?.meta.sqlType ?? 'uuid',
+					},
+				}),
 	};
 }
 

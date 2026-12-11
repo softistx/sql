@@ -4,6 +4,7 @@ import {
 	DeadlockError,
 	ForeignKeyViolationError,
 	NotNullViolationError,
+	RowSecurityError,
 	SerializationFailureError,
 	type SqlErrorDetails,
 	UniqueViolationError,
@@ -62,6 +63,11 @@ export function mapError(error: unknown): unknown {
 			return new NotNullViolationError(message, details, error);
 		case '23514':
 			return new CheckViolationError(message, details, error);
+		case '42501':
+			// 42501 is also "permission denied": only a policy refusal is a row-security error.
+			if (/row-level security/i.test(message))
+				return new RowSecurityError(message, details, error);
+			return new DatabaseError(message, details, { cause: error });
 		case '40001':
 			return new SerializationFailureError(message, details, error);
 		case '40P01':

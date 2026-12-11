@@ -36,6 +36,7 @@ export {
 	type ColumnRefs,
 	type ColumnsOf,
 	metaOf,
+	type OptionColumns,
 	type Table,
 	type TableMeta,
 	type TableOptions,

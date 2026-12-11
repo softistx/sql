@@ -3,6 +3,7 @@ import {
 	type ForeignKeySnapshot,
 	type IndexSnapshot,
 	quoteIdent as q,
+	type RowSecuritySnapshot,
 	type Snapshot,
 	type TableSnapshot,
 } from './snapshot';
@@ -75,6 +76,42 @@ function createTable(t: TableSnapshot): string {
 	return `create table ${q(t.name)} (\n\t${lines.join(',\n\t')}\n)`;
 }
 
+/** The setting repositories set (`set_config`) for the tenant of a scoped call. */
+export const TENANT_SETTING = 'app.tenant';
+
+const policyName = (table: string): string => `${table}_tenant`;
+
+/** An empty setting (a pooled connection that had one) reads as null, never as a cast error. */
+function policyCondition(rs: RowSecuritySnapshot): string {
+	return `${q(rs.column)} = nullif(current_setting('${TENANT_SETTING}', true), '')::${rs.type}`;
+}
+
+function enableRls(table: string, rs: RowSecuritySnapshot): Step[] {
+	const t = q(table);
+	const cond = policyCondition(rs);
+	return [
+		{ sql: `alter table ${t} enable row level security`, destructive: false },
+		{ sql: `alter table ${t} force row level security`, destructive: false },
+		{
+			sql: `create policy ${q(policyName(table))} on ${t} using (${cond}) with check (${cond})`,
+			destructive: false,
+		},
+	];
+}
+
+function disableRls(table: string): Step[] {
+	const t = q(table);
+	return [
+		{
+			sql: `drop policy ${q(policyName(table))} on ${t}`,
+			destructive: false,
+			review: `removes row-level security from ${table}: its rows are no longer isolated by tenant`,
+		},
+		{ sql: `alter table ${t} no force row level security`, destructive: false },
+		{ sql: `alter table ${t} disable row level security`, destructive: false },
+	];
+}
+
 function applyRenames(
 	prev: Snapshot,
 	renames: readonly Rename[],
@@ -130,6 +167,15 @@ function applyRenames(
 					...f,
 					columns: swap(f.columns),
 				})),
+				...(t.rowSecurity === undefined
+					? {}
+					: {
+							rowSecurity: {
+								...t.rowSecurity,
+								column:
+									t.rowSecurity.column === r.from ? r.to : t.rowSecurity.column,
+							},
+						}),
 			};
 		});
 	}
@@ -254,6 +300,16 @@ export function diffSnapshots(
 		for (const fk of changes(p.foreignKeys, n.foreignKeys).add)
 			steps.push({ sql: fkSql(n.name, fk), destructive: false });
 
+	// Row-level security: after the columns and keys it reads exist.
+	for (const t of created)
+		if (t.rowSecurity !== undefined)
+			steps.push(...enableRls(t.name, t.rowSecurity));
+	for (const { p, n } of kept) {
+		if (sameJson(p.rowSecurity, n.rowSecurity)) continue;
+		if (p.rowSecurity !== undefined) steps.push(...disableRls(n.name));
+		if (n.rowSecurity !== undefined)
+			steps.push(...enableRls(n.name, n.rowSecurity));
+	}
 	for (const { p, n } of kept)
 		for (const c of p.columns)
 			if (!n.columns.some((x) => x.name === c.name))

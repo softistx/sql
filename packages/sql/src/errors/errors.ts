@@ -6,6 +6,8 @@ export type SqlErrorCode =
 	| 'check-violation'
 	| 'serialization-failure'
 	| 'deadlock-detected'
+	| 'row-security-violation'
+	| 'version-conflict'
 	| 'database-error';
 
 export interface SqlErrorDetails {
@@ -82,6 +84,29 @@ export class SerializationFailureError extends DatabaseError {
 export class DeadlockError extends DatabaseError {
 	constructor(message: string, details: SqlErrorDetails, cause?: unknown) {
 		super(message, details, { cause, code: 'deadlock-detected' });
+	}
+}
+
+/** A row-level security policy refused the statement (SQLSTATE 42501): another tenant's row, or no tenant set. */
+export class RowSecurityError extends DatabaseError {
+	constructor(message: string, details: SqlErrorDetails, cause?: unknown) {
+		super(message, details, { cause, code: 'row-security-violation' });
+	}
+}
+
+/** An update expected a version the row no longer has: someone else wrote first. */
+export class VersionConflictError extends DatabaseError {
+	constructor(
+		table: string,
+		readonly id: unknown,
+		readonly expectedVersion: number,
+		readonly actualVersion: number,
+	) {
+		super(
+			`${table} ${String(id)} is at version ${actualVersion}, not ${expectedVersion}`,
+			{ table },
+			{ code: 'version-conflict' },
+		);
 	}
 }
 
