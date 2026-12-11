@@ -96,3 +96,23 @@ const stats = await sql<{ id: string; n: number }>`
 Selects, joins, aggregates, upserts, CTEs and raw SQL are in the [query guide](https://github.com/softistx/sql/blob/develop/packages/sql/docs/query.md). Returned rows are validated against the derived Zod schema outside production.
 
 MIT
+
+## Migrations
+
+Generated SQL diffs, a committed snapshot and an advisory-locked, checksummed
+runner. Destructive steps are written commented out for review.
+
+```sh
+sql migrate:generate --schema src/schema.ts --out db/migrations --name add_notes
+sql migrate:check    --schema src/schema.ts --out db/migrations   # fails on drift
+sql migrate:run      --url "$DATABASE_URL" --dir db/migrations    # one-shot service
+```
+
+```ts
+import { migrate } from '@softistx/sql/migrate';
+
+await migrate({ url: process.env.DATABASE_URL!, dir: 'db/migrations' });
+```
+
+TypeScript data migrations (`<timestamp>_<name>.ts` exporting `up(tx)`) run in
+the same queue. See [docs/migrations.md](docs/migrations.md).

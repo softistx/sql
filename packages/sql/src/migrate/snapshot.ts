@@ -1,0 +1,158 @@
+import { type AnyTable, type ColRef, metaOf } from '../schema';
+import type { AnyColumn } from '../schema/column';
+
+export interface ColumnSnapshot {
+	readonly name: string;
+	readonly type: string;
+	readonly notNull: boolean;
+	/** SQL text of the database default; absent when the default is generated in TypeScript. */
+	readonly default?: string;
+}
+
+export interface UniqueSnapshot {
+	readonly name: string;
+	readonly columns: readonly string[];
+}
+
+export interface IndexSnapshot {
+	readonly name: string;
+	readonly columns: readonly string[];
+	readonly unique: boolean;
+	readonly where?: string;
+}
+
+export interface ForeignKeySnapshot {
+	readonly name: string;
+	readonly columns: readonly string[];
+	readonly refTable: string;
+	readonly refColumns: readonly string[];
+	readonly onDelete: string;
+	readonly onUpdate: string;
+}
+
+export interface CheckSnapshot {
+	readonly name: string;
+	readonly expression: string;
+}
+
+export interface TableSnapshot {
+	readonly name: string;
+	readonly columns: readonly ColumnSnapshot[];
+	readonly primaryKey: readonly string[];
+	readonly uniques: readonly UniqueSnapshot[];
+	readonly indexes: readonly IndexSnapshot[];
+	readonly foreignKeys: readonly ForeignKeySnapshot[];
+	readonly checks: readonly CheckSnapshot[];
+}
+
+/** A JSON description of the schema: what the last migration left in the database. */
+export interface Snapshot {
+	readonly version: 1;
+	readonly tables: readonly TableSnapshot[];
+}
+
+export const emptySnapshot: Snapshot = { version: 1, tables: [] };
+
+/** Quotes an SQL identifier. */
+export const quoteIdent = (name: string): string =>
+	`"${name.replaceAll('"', '""')}"`;
+
+const quoteString = (value: string): string =>
+	`'${value.replaceAll("'", "''")}'`;
+
+function literal(value: unknown, sqlType: string): string {
+	if (typeof value === 'string' && sqlType !== 'jsonb')
+		return quoteString(value);
+	if (typeof value === 'number' || typeof value === 'bigint')
+		return String(value);
+	if (typeof value === 'boolean') return value ? 'true' : 'false';
+	if (value instanceof Date) return quoteString(value.toISOString());
+	return `${quoteString(JSON.stringify(value))}::jsonb`;
+}
+
+function defaultOf(column: AnyColumn): string | undefined {
+	const def = column.meta.default;
+	if (def === undefined || def.kind === 'generate') return undefined;
+	if (def.kind === 'sql') return def.expression.text;
+	return literal(def.value, column.meta.sqlType);
+}
+
+function snapshotTable(t: AnyTable): TableSnapshot {
+	const meta = metaOf(t);
+	const name = meta.dbName;
+	const names = new Map<string, string>();
+	const columns: ColumnSnapshot[] = [];
+	const primaryKey: string[] = [];
+	const uniques: UniqueSnapshot[] = [];
+	const foreignKeys: ForeignKeySnapshot[] = [];
+	const checks: CheckSnapshot[] = [];
+	for (const [key, column] of Object.entries(meta.columns)) {
+		const colName =
+			(t as unknown as Record<string, ColRef>)[key]?.dbName ?? key;
+		names.set(key, colName);
+		const def = defaultOf(column);
+		columns.push({
+			name: colName,
+			type: column.meta.sqlType,
+			notNull: column.meta.notNull,
+			...(def === undefined ? {} : { default: def }),
+		});
+		if (column.meta.primaryKey) primaryKey.push(colName);
+		if (column.meta.unique)
+			uniques.push({ name: `${name}_${colName}_key`, columns: [colName] });
+		const ref = column.meta.references;
+		if (ref !== undefined) {
+			const target = ref.target();
+			foreignKeys.push({
+				name: `${name}_${colName}_fkey`,
+				columns: [colName],
+				refTable: target.dbTable,
+				refColumns: [target.dbName],
+				onDelete: ref.options.onDelete ?? 'no action',
+				onUpdate: ref.options.onUpdate ?? 'no action',
+			});
+		}
+		if (column.meta.enumValues !== undefined) {
+			const values = column.meta.enumValues.map(quoteString).join(', ');
+			checks.push({
+				name: `${name}_${colName}_check`,
+				expression: `${quoteIdent(colName)} in (${values})`,
+			});
+		}
+	}
+	const indexes: IndexSnapshot[] = meta.indexes.map((ix) => {
+		const cols = ix.columns.map((c) => c.dbName);
+		return {
+			name: ix.name ?? `${name}_${cols.join('_')}_${ix.unique ? 'key' : 'idx'}`,
+			columns: cols,
+			unique: ix.unique,
+			...(ix.where === undefined ? {} : { where: ix.where.text }),
+		};
+	});
+	return {
+		name,
+		columns,
+		primaryKey,
+		uniques,
+		indexes,
+		foreignKeys,
+		checks,
+	};
+}
+
+/** Describes the given tables. Tables are sorted by name; the output is deterministic. */
+export function snapshotOf(tables: readonly AnyTable[]): Snapshot {
+	const described = tables.map(snapshotTable);
+	described.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+	return { version: 1, tables: described };
+}
+
+export const serializeSnapshot = (snapshot: Snapshot): string =>
+	`${JSON.stringify(snapshot, null, 2)}\n`;
+
+export function parseSnapshot(text: string): Snapshot {
+	const value = JSON.parse(text) as Snapshot;
+	if (value.version !== 1)
+		throw new Error(`Unsupported snapshot version ${String(value.version)}`);
+	return value;
+}
