@@ -26,6 +26,8 @@ export function createDb(config: string | DbOptions): Db {
 			? {}
 			: { connectionTimeout: options.connectionTimeoutSeconds }),
 		...(options.tls === undefined ? {} : { tls: options.tls }),
+		// bigint columns decode to BigInt, as the derived Zod (`z.bigint()`) expects.
+		bigint: true,
 		adapter: 'postgres',
 	});
 

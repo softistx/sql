@@ -97,6 +97,22 @@ Selects, joins, aggregates, upserts, CTEs and raw SQL are in the [query guide](h
 
 MIT
 
+## Testing
+
+`@softistx/sql/testing` gives each spec file its own database, cloned from a template built once (migrations or schema DDL, under an advisory lock) and dropped afterwards. Specs skip with a message when PostgreSQL is unreachable.
+
+```ts
+import { createTestDatabases } from '@softistx/sql/testing';
+
+const dbs = await createTestDatabases({ migrations: './migrations' });
+describe.skipIf(!dbs.available)('orders', () => {
+	const t = dbs.useTestDb(); // t.db is a Db on this file's own database
+	test('works', async () => { await t.db.query('select 1'); });
+});
+```
+
+See the [testing guide](https://github.com/softistx/sql/blob/develop/packages/sql/docs/testing.md).
+
 ## Migrations
 
 Generated SQL diffs, a committed snapshot and an advisory-locked, checksummed

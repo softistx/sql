@@ -232,7 +232,7 @@ describe('insert', () => {
 			'insert into "order_headers" ("id", "number", "status", "total", "quantity", "meta") values ($1, $2, $3, $4, $5, $6::jsonb)',
 		);
 		expect(params[0]).toMatch(UUID);
-		expect(params.slice(1)).toEqual(['A1', 'open', '0', 0, '{"source":"web"}']);
+		expect(params.slice(1)).toEqual(['A1', 'open', '0', 0, { source: 'web' }]);
 	});
 
 	test('many rows with different keys use default for the gaps', () => {
@@ -303,7 +303,7 @@ describe('update and delete', () => {
 		expect(text).toBe(
 			'update "order_headers" set "status" = $1, "removed_at" = $2, "meta" = $3::jsonb where ("order_headers"."id" = $4) returning "order_headers"."status" as "status"',
 		);
-		expect(params).toEqual(['paid', null, '{"source":"x"}', 'o1']);
+		expect(params).toEqual(['paid', null, { source: 'x' }, 'o1']);
 	});
 
 	test('update and delete without where are refused unless all() says so', () => {

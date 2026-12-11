@@ -24,6 +24,11 @@
 			"types": "./dist/migrate/index.d.ts",
 			"import": "./dist/migrate/index.js",
 			"default": "./dist/migrate/index.js"
+		},
+		"./testing": {
+			"types": "./dist/testing/index.d.ts",
+			"import": "./dist/testing/index.js",
+			"default": "./dist/testing/index.js"
 		}
 	},
 	"keywords": [
@@ -50,6 +55,7 @@
 		"entrypoints": [
 			"src/index.ts",
 			"src/migrate/index.ts",
+			"src/testing/index.ts",
 			"src/migrate/cli.ts"
 		]
 	},
