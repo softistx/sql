@@ -1,0 +1,13 @@
+{
+  "name": "@softistx/sql-spike-types",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "gen": "bun scripts/gen-fixture.ts",
+    "typecheck": "bun check",
+    "diag": "bunx tsc --noEmit --extendedDiagnostics -p tsconfig.json",
+    "bad": "bunx tsc --noEmit -p tsconfig.bad.json --pretty false"
+  },
+  "dependencies": { "zod": "^4.0.0" },
+  "devDependencies": { "typescript": "^5.9.0", "@types/bun": "latest" }
+}
