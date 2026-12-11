@@ -46,4 +46,31 @@ const parsed = insertSchema(orders).parse(input);
 
 See the [schema guide](https://github.com/softistx/sql/blob/develop/packages/sql/docs/schema.md).
 
+## Connection and transactions
+
+```ts
+import { createDb, isSqlError } from '@softistx/sql';
+
+const db = createDb(process.env.DATABASE_URL!); // a pool over Bun.SQL
+
+await db.transaction(
+	async (tx) => {
+		await tx.setLocal('app.tenant', tenantId); // SET LOCAL, bound
+		await tx.query('insert into orders (id) values ($1)', [id]);
+		// A nested call is a savepoint: its failure leaves this transaction alive.
+		await tx.transaction((inner) => inner.query('...')).catch(() => undefined);
+	},
+	{ isolation: 'serializable', retry: true }, // retries 40001 / 40P01, bounded, jittered
+);
+
+try {
+	await db.query('insert into users (email) values ($1)', [email]);
+} catch (error) {
+	if (isSqlError(error, 'unique-violation')) console.log(error.constraint, error.columns);
+}
+await db.close();
+```
+
+See the [connection guide](https://github.com/softistx/sql/blob/develop/packages/sql/docs/connection.md).
+
 MIT
