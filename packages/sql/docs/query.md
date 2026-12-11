@@ -55,6 +55,32 @@ A table can be joined once per query (no table aliases yet).
 
 `eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `between(col, low, high)`, `like`, `ilike`, `isNull`, `isNotNull`, `inArray(col, values | subquery)`, `notInArray`, `exists(subquery)`, and `and(...)`, `or(...)`, `not(c)`. `and` and `or` skip `undefined` entries, so optional filters read naturally: `and(eq(a, 1), maybe ? eq(b, 2) : undefined)`. `eq(col, null)` is `is null`. The right side is typed by the left column and may be another column.
 
+## JSONB paths
+
+Over a `jsonb(schema)` column, keys are checked against the schema and results are typed:
+
+```ts
+select({
+  city: jsonPath(users.profile, ['address', 'city']), // #>  : string | null
+  plan: jsonGet(users.profile, 'plan'),                // ->  : 'free' | 'pro' | null
+  planText: jsonText(users.profile, 'plan'),           // ->> : string | null
+}).from(users).where(jsonContains(users.profile, { plan: 'pro' })); // @>
+```
+
+`jsonGet` (`->`), `jsonText` (`->>`), `jsonPath` (`#>`, two or three keys) and `jsonPathText` (`#>>`) yield values usable in `select`, `orderBy`, `eq` and the like. Conditions: `jsonContains` (`@>`, a partial document), `jsonContainedBy` (`<@`), `jsonHasKey` (`?`), `jsonHasAnyKey` (`?|`), `jsonHasAllKeys` (`?&`). Keys are inlined as escaped literals, documents are bound as parameters. A `gin` index serves `@>` and `?`.
+
+## Full-text search
+
+Over a `searchVector()` column ([schema guide](./schema.md#full-text-search)):
+
+```ts
+select({ title: articles.title, score: rank(articles.search, text) })
+  .from(articles)
+  .search(articles.search, text); // where matches(...) order by ts_rank(...) desc
+```
+
+`matches(col, text)` is `col @@ websearch_to_tsquery(language, text)`: user input (quoted phrases, `or`, `-excluded`) never raises a syntax error. `rank(col, text)` is `ts_rank(...)` as a number. The language and accent folding are those declared on the column. `.search(col, text, { rank: false })` skips the ordering.
+
 ## Aggregates
 
 `count()`, `count(col)`, `countDistinct(col)` give `number` (`::int`); `sum(col)` and `avg(col)` give exact decimal text, `string | null` (`::numeric`); `min(col)` and `max(col)` give the column type or `null`. They work in `select`, `having` and `orderBy`.

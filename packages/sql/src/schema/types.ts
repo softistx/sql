@@ -19,6 +19,10 @@ type PrimaryKeys<C extends ColumnMap> = {
 	[K in keyof C]: C[K]['phantom']['primaryKey'] extends true ? K : never;
 }[keyof C];
 
+type GeneratedKeys<C extends ColumnMap> = {
+	[K in keyof C]: C[K]['phantom']['generated'] extends true ? K : never;
+}[keyof C];
+
 /** What a select returns: every column, nullable ones as `| null`. */
 export type Row<T extends AnyTable> = Prettify<{
 	[K in keyof ColumnsOf<T>]: Out<ColumnsOf<T>[K]>;
@@ -27,15 +31,17 @@ export type Row<T extends AnyTable> = Prettify<{
 /** What an insert takes: required = not null without a default. */
 export type Insert<T extends AnyTable> = Prettify<
 	{ [K in RequiredKeys<ColumnsOf<T>>]: Out<ColumnsOf<T>[K]> } & {
-		[K in Exclude<keyof ColumnsOf<T>, RequiredKeys<ColumnsOf<T>>>]?:
-			| Out<ColumnsOf<T>[K]>
-			| undefined;
+		[K in Exclude<
+			keyof ColumnsOf<T>,
+			RequiredKeys<ColumnsOf<T>> | GeneratedKeys<ColumnsOf<T>>
+		>]?: Out<ColumnsOf<T>[K]> | undefined;
 	}
 >;
 
 /** What an update takes: every column optional, the primary key excluded. */
 export type Update<T extends AnyTable> = Prettify<{
-	[K in Exclude<keyof ColumnsOf<T>, PrimaryKeys<ColumnsOf<T>>>]?:
-		| Out<ColumnsOf<T>[K]>
-		| undefined;
+	[K in Exclude<
+		keyof ColumnsOf<T>,
+		PrimaryKeys<ColumnsOf<T>> | GeneratedKeys<ColumnsOf<T>>
+	>]?: Out<ColumnsOf<T>[K]> | undefined;
 }>;

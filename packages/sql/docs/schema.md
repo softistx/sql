@@ -41,7 +41,30 @@ The third argument takes `indexes: (c) => [...]`, where `c` holds the column ref
 { indexes: (c) => [unique(c.organizationId, c.number), index(c.createdAt).filter(sqlExpr('deleted_at is null'))] }
 ```
 
-`unique(...)` and `index(...)` take one or more columns; `.filter(expr)` makes it partial; `.named('x')` names it.
+`unique(...)` and `index(...)` take one or more columns; `.filter(expr)` makes it partial; `.named('x')` names it; `.using('gin')` picks the access method (`btree`, `hash`, `gin`, `gist`, `brin`).
+
+## JSONB columns
+
+`jsonb(zodSchema)` types the column by the schema's output: `Row`, `Insert` and `Update` carry it, and `selectSchema` and `insertSchema` validate the document. Index a document with `index(c.profile).using('gin')`. Path operators are in the [query guide](./query.md#jsonb-paths).
+
+## Full-text search
+
+`searchVector` declares a stored generated `tsvector` over text columns of the same table:
+
+```ts
+const articles = table('articles', {
+  id: uuidPrimaryKey(),
+  title: text().notNull(),
+  body: text().notNull().default(''),
+  search: searchVector({
+    from: [{ column: 'title', weight: 'A' }, 'body'],
+    language: 'french', // any text search configuration
+    unaccent: true,     // fold accents when indexing and querying
+  }),
+});
+```
+
+The column is never written: it is left out of `Insert`, `Update` and their Zod schemas, and read as the vector's text. The migration diff emits `generated always as (...) stored` and a GIN index named `<table>_<column>_idx`. With `unaccent: true` it also emits `create extension if not exists unaccent` and an immutable wrapper `softistx_unaccent(text)`, because `unaccent` itself cannot appear in a generated column. Changing the sources, weights or language rebuilds the column (its values are recomputed). Query it with `search()`, `matches()` and `rank()` ([query guide](./query.md#full-text-search)).
 
 ## Inferred types
 

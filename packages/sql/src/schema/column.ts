@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { type ColumnDefault, SqlExpression, uuidv7 } from './defaults';
+import type { SearchConfig, SearchSpec } from './search';
 
 export type ReferentialAction =
 	| 'cascade'
@@ -26,6 +27,8 @@ export class ColRef<
 		readonly key: K,
 		readonly dbTable: string,
 		readonly dbName: string,
+		/** Set on a generated search vector: the configuration `matches` and `rank` use. */
+		readonly search: SearchConfig | undefined = undefined,
 	) {}
 	/** The qualified, quoted name: `"orders"."total"`. */
 	get qualified(): string {
@@ -41,6 +44,8 @@ export interface ColumnMeta<T> {
 	readonly default: ColumnDefault<T> | undefined;
 	readonly dbName: string | undefined;
 	readonly enumValues: readonly string[] | undefined;
+	/** A stored generated column (a full-text search vector). */
+	readonly generated: SearchSpec | undefined;
 	readonly references:
 		| {
 				readonly target: () => ColRef;
@@ -59,12 +64,14 @@ export class Column<
 	Nn extends boolean = boolean,
 	Hd extends boolean = boolean,
 	Pk extends boolean = boolean,
+	Gn extends boolean = boolean,
 > {
 	declare readonly phantom: {
 		readonly type: T;
 		readonly notNull: Nn;
 		readonly hasDefault: Hd;
 		readonly primaryKey: Pk;
+		readonly generated: Gn;
 	};
 
 	constructor(
@@ -76,15 +83,15 @@ export class Column<
 		return { ...this.meta, ...patch };
 	}
 
-	notNull(): Column<T, true, Hd, Pk> {
+	notNull(): Column<T, true, Hd, Pk, Gn> {
 		return new Column(this.zod, this.with({ notNull: true }));
 	}
 
-	primaryKey(): Column<T, true, Hd, true> {
+	primaryKey(): Column<T, true, Hd, true, Gn> {
 		return new Column(this.zod, this.with({ primaryKey: true, notNull: true }));
 	}
 
-	unique(): Column<T, Nn, Hd, Pk> {
+	unique(): Column<T, Nn, Hd, Pk, Gn> {
 		return new Column(this.zod, this.with({ unique: true }));
 	}
 
@@ -92,7 +99,7 @@ export class Column<
 	 * A default for inserts that leave the column out: a static value, a
 	 * `sqlExpr(...)` the database evaluates, or a function run in TypeScript.
 	 */
-	default(value: T | SqlExpression | (() => T)): Column<T, Nn, true, Pk> {
+	default(value: T | SqlExpression | (() => T)): Column<T, Nn, true, Pk, Gn> {
 		const def: ColumnDefault<T> =
 			value instanceof SqlExpression
 				? { kind: 'sql', expression: value }
@@ -106,24 +113,24 @@ export class Column<
 	references(
 		target: () => ColRef<string, string, T, boolean>,
 		options: ForeignKeyOptions = {},
-	): Column<T, Nn, Hd, Pk> {
+	): Column<T, Nn, Hd, Pk, Gn> {
 		return new Column(this.zod, this.with({ references: { target, options } }));
 	}
 
 	/** Overrides the database column name (the default is snake_case of the key). */
-	name(dbName: string): Column<T, Nn, Hd, Pk> {
+	name(dbName: string): Column<T, Nn, Hd, Pk, Gn> {
 		return new Column(this.zod, this.with({ dbName }));
 	}
 }
 
-export type AnyColumn = Column<unknown, boolean, boolean, boolean>;
+export type AnyColumn = Column<unknown, boolean, boolean, boolean, boolean>;
 
 function make<T>(
 	sqlType: string,
 	schema: z.ZodType<T>,
 	enumValues?: readonly string[],
-): Column<T, false, false, false> {
-	return new Column<T, false, false, false>(schema, {
+): Column<T, false, false, false, false> {
+	return new Column<T, false, false, false, false>(schema, {
 		sqlType,
 		notNull: false,
 		primaryKey: false,
@@ -131,6 +138,7 @@ function make<T>(
 		default: undefined,
 		dbName: undefined,
 		enumValues,
+		generated: undefined,
 		references: undefined,
 	});
 }
@@ -153,6 +161,25 @@ export const enumeration = <const V extends readonly [string, ...string[]]>(
 /** A jsonb column typed by a Zod schema, or by the type argument alone. */
 export function jsonb<T = unknown>(schema?: z.ZodType<T>) {
 	return make<T>('jsonb', schema ?? (z.unknown() as z.ZodType<T>));
+}
+
+/**
+ * A stored generated `tsvector` for full-text search over text columns of the
+ * same table. Never written: it is left out of inserts and updates. The
+ * migration diff emits the generated column and its GIN index.
+ */
+export function searchVector(spec: SearchSpec) {
+	return new Column<string, true, true, false, true>(z.string(), {
+		sqlType: 'tsvector',
+		notNull: true,
+		primaryKey: false,
+		unique: false,
+		default: undefined,
+		dbName: undefined,
+		enumValues: undefined,
+		generated: spec,
+		references: undefined,
+	});
 }
 
 /** A uuid primary key whose UUIDv7 is generated in TypeScript on insert. */

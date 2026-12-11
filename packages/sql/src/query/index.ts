@@ -5,6 +5,7 @@ export {
 	and,
 	avg,
 	between,
+	Computed,
 	count,
 	countDistinct,
 	Expr,
@@ -31,6 +32,17 @@ export {
 	type Typed,
 } from './expr';
 export {
+	jsonContainedBy,
+	jsonContains,
+	jsonGet,
+	jsonHasAllKeys,
+	jsonHasAnyKey,
+	jsonHasKey,
+	jsonPath,
+	jsonPathText,
+	jsonText,
+} from './json';
+export {
 	type ConflictUpdate,
 	DeleteQuery,
 	deleteFrom,
@@ -46,6 +58,7 @@ export {
 	type RunOptions,
 	setRowValidation,
 } from './run';
+export { matches, rank } from './search';
 export { type Picked, SelectQuery, SelectStart, select } from './select';
 export { type Interpolation, type SqlParam, SqlQuery, sql } from './sql';
 export type { Field, Fields, NameOf } from './tables';

@@ -19,7 +19,7 @@ export function aliased<T extends AnyTable>(table: T, alias: string): T {
 	const meta = metaOf(table);
 	const out: Record<string | symbol, unknown> = {};
 	for (const [key, ref] of Object.entries(refsOf(table))) {
-		out[key] = new ColRef(ref.tableName, key, alias, ref.dbName);
+		out[key] = new ColRef(ref.tableName, key, alias, ref.dbName, ref.search);
 	}
 	out[tableMeta] = meta;
 	return out as unknown as T;

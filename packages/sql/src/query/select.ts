@@ -8,8 +8,9 @@ import {
 } from '../schema';
 import { type ParamCtx, quote } from './context';
 import { type CteDef, collectCtes, writeWith } from './ctes';
-import { Agg, type Expr } from './expr';
+import type { Agg, Computed, Expr } from './expr';
 import { type RowShape, Runnable } from './run';
+import { matches, rank } from './search';
 import {
 	columnSchema,
 	type Field,
@@ -43,7 +44,9 @@ export type Picked<F extends Fields, Nul extends string> = Prettify<{
 				: T | null
 		: F[K] extends Agg<infer A>
 			? A
-			: never;
+			: F[K] extends Computed<infer V>
+				? V
+				: never;
 }>;
 
 type AllRows<S extends TableMap, Nul extends string> =
@@ -132,10 +135,26 @@ export class SelectQuery<
 	}
 
 	orderBy(
-		by: ColRef | Agg,
+		by: ColRef | Agg | Computed,
 		direction: 'asc' | 'desc' = 'asc',
 	): SelectQuery<F, S, Nul> {
 		return this.next({ order: [...this.state.order, { by, direction }] });
+	}
+
+	/**
+	 * Full-text search over a `searchVector()` column: keeps the rows matching
+	 * the text (`websearch_to_tsquery`) and, unless `rank: false`, orders them
+	 * by `ts_rank`, best first.
+	 */
+	search(
+		column: ColRef,
+		text: string,
+		options: { readonly rank?: boolean } = {},
+	): SelectQuery<F, S, Nul> {
+		const filtered = this.where(matches(column, text));
+		return options.rank === false
+			? filtered
+			: filtered.orderBy(rank(column, text), 'desc');
 	}
 
 	limit(count: number): SelectQuery<F, S, Nul> {
@@ -191,9 +210,9 @@ export class SelectQuery<
 	}
 
 	private fieldSchema(field: Field, sources: Map<string, Source>): z.ZodType {
-		return field instanceof Agg
-			? field.schema((ref) => columnSchema(sources, ref))
-			: columnSchema(sources, field);
+		return field instanceof ColRef
+			? columnSchema(sources, field)
+			: field.schema((ref) => columnSchema(sources, ref));
 	}
 
 	/** The query without its `with` prefix (a CTE body). */
@@ -220,7 +239,7 @@ export class SelectQuery<
 		}
 		if (s.order.length > 0) {
 			parts.push(
-				`order by ${s.order.map((o) => `${o.by instanceof ColRef ? o.by.qualified : o.by.build()} ${o.direction}`).join(', ')}`,
+				`order by ${s.order.map((o) => `${o.by instanceof ColRef ? o.by.qualified : o.by.build(ctx)} ${o.direction}`).join(', ')}`,
 			);
 		}
 		if (s.limit !== undefined) parts.push(`limit ${ctx.push(s.limit)}`);
@@ -243,7 +262,7 @@ export class SelectQuery<
 			return Object.entries(fields)
 				.map(
 					([alias, f]) =>
-						`${f instanceof ColRef ? f.qualified : f.build()} as ${quote(alias)}`,
+						`${f instanceof ColRef ? f.qualified : f.build(ctx)} as ${quote(alias)}`,
 				)
 				.join(', ');
 		}

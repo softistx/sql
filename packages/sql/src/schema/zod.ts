@@ -6,9 +6,11 @@ import type { Insert, Row, Update } from './types';
 function build(
 	t: AnyTable,
 	field: (column: AnyColumn, base: z.ZodType) => z.ZodType,
+	skipGenerated = false,
 ): z.ZodType {
 	const shape: Record<string, z.ZodType> = {};
 	for (const [key, column] of Object.entries(metaOf(t).columns)) {
+		if (column.meta.generated !== undefined && skipGenerated) continue;
 		const base: z.ZodType = column.meta.notNull
 			? column.zod
 			: column.zod.nullable();
@@ -23,10 +25,13 @@ export const selectSchema = <T extends AnyTable>(t: T) =>
 
 /** Validates an insert: columns without a default are required when not null. */
 export const insertSchema = <T extends AnyTable>(t: T) =>
-	build(t, (column, base) =>
-		column.meta.notNull && column.meta.default === undefined
-			? base
-			: base.optional(),
+	build(
+		t,
+		(column, base) =>
+			column.meta.notNull && column.meta.default === undefined
+				? base
+				: base.optional(),
+		true,
 	) as unknown as z.ZodType<Insert<T>>;
 
 /** Validates an update: every column optional, the primary key left out. */
@@ -34,7 +39,7 @@ export const updateSchema = <T extends AnyTable>(t: T) => {
 	const columns = metaOf(t).columns;
 	const shape: Record<string, z.ZodType> = {};
 	for (const [key, column] of Object.entries(columns)) {
-		if (column.meta.primaryKey) continue;
+		if (column.meta.primaryKey || column.meta.generated !== undefined) continue;
 		const base: z.ZodType = column.meta.notNull
 			? column.zod
 			: column.zod.nullable();

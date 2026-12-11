@@ -9,6 +9,7 @@ import {
 import { sqlExpr } from './defaults';
 import type { IndexDefinition } from './indexes';
 import { toSnakeCase } from './naming';
+import { normalizeSearch } from './search';
 
 export type ColumnMap = Readonly<Record<string, AnyColumn>>;
 
@@ -142,11 +143,23 @@ export function table<
 	const dbTable = options.dbName ?? toSnakeCase(name);
 	const refs: Record<string, ColRef> = {};
 	for (const [key, column] of Object.entries(columns)) {
+		const generated = column.meta.generated;
+		if (generated !== undefined)
+			normalizeSearch(generated, name, (source) => {
+				const found = columns[source];
+				return found !== undefined && found.meta.generated === undefined;
+			});
 		refs[key] = new ColRef(
 			name,
 			key,
 			dbTable,
 			column.meta.dbName ?? toSnakeCase(key),
+			generated === undefined
+				? undefined
+				: {
+						language: generated.language,
+						unaccent: generated.unaccent === true,
+					},
 		);
 	}
 	const typedRefs = refs as ColumnRefs<N, C>;

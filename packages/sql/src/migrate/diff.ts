@@ -1,3 +1,4 @@
+import { UNACCENT_FUNCTION } from '../schema/search';
 import {
 	type ColumnSnapshot,
 	type ForeignKeySnapshot,
@@ -50,7 +51,11 @@ const isWidening = (from: string, to: string): boolean =>
 	to === 'text' || widenings.has(`${from}>${to}`);
 
 function columnDef(c: ColumnSnapshot): string {
-	return `${q(c.name)} ${c.type}${c.notNull ? ' not null' : ''}${
+	return `${q(c.name)} ${c.type}${
+		c.generated === undefined
+			? ''
+			: ` generated always as (${c.generated}) stored`
+	}${c.notNull ? ' not null' : ''}${
 		c.default === undefined ? '' : ` default ${c.default}`
 	}`;
 }
@@ -59,9 +64,9 @@ const fkSql = (table: string, fk: ForeignKeySnapshot): string =>
 	`alter table ${q(table)} add constraint ${q(fk.name)} foreign key (${list(fk.columns)}) references ${q(fk.refTable)} (${list(fk.refColumns)}) on delete ${fk.onDelete} on update ${fk.onUpdate}`;
 
 const indexSql = (table: string, ix: IndexSnapshot): string =>
-	`create ${ix.unique ? 'unique ' : ''}index ${q(ix.name)} on ${q(table)} (${list(ix.columns)})${
-		ix.where === undefined ? '' : ` where ${ix.where}`
-	}`;
+	`create ${ix.unique ? 'unique ' : ''}index ${q(ix.name)} on ${q(table)}${
+		ix.method === undefined ? '' : ` using ${ix.method}`
+	} (${list(ix.columns)})${ix.where === undefined ? '' : ` where ${ix.where}`}`;
 
 function createTable(t: TableSnapshot): string {
 	const lines = t.columns.map(columnDef);
@@ -109,6 +114,17 @@ function disableRls(table: string): Step[] {
 		},
 		{ sql: `alter table ${t} no force row level security`, destructive: false },
 		{ sql: `alter table ${t} disable row level security`, destructive: false },
+	];
+}
+
+/** The extension and the immutable wrapper that generated columns can call. */
+function unaccentSteps(): Step[] {
+	return [
+		{ sql: 'create extension if not exists unaccent', destructive: false },
+		{
+			sql: `create or replace function ${q(UNACCENT_FUNCTION)}(text) returns text language sql immutable parallel safe strict as $$ select public.unaccent('public.unaccent'::regdictionary, $1) $$`,
+			destructive: false,
+		},
 	];
 }
 
@@ -210,6 +226,26 @@ function changes<T extends Named>(
 	return { drop, add };
 }
 
+/** Index changes; a rebuilt generated column takes its indexes with it. */
+function indexChanges(
+	p: TableSnapshot,
+	n: TableSnapshot,
+): { drop: IndexSnapshot[]; add: IndexSnapshot[] } {
+	const { drop, add } = changes(p.indexes, n.indexes);
+	const rebuilt = new Set(
+		n.columns
+			.filter((c) => {
+				const old = p.columns.find((x) => x.name === c.name);
+				return old !== undefined && old.generated !== c.generated;
+			})
+			.map((c) => c.name),
+	);
+	const touched = (x: IndexSnapshot) => x.columns.some((c) => rebuilt.has(c));
+	for (const x of p.indexes) if (touched(x) && !drop.includes(x)) drop.push(x);
+	for (const x of n.indexes) if (touched(x) && !add.includes(x)) add.push(x);
+	return { drop, add };
+}
+
 /**
  * Orders the DDL that turns `prev` into `next`: renames, tables, constraint and
  * index drops, column changes, then additions and foreign keys, and last the
@@ -221,6 +257,11 @@ export function diffSnapshots(
 	options: DiffOptions = {},
 ): Step[] {
 	const steps: Step[] = [];
+	if (
+		next.features?.includes('unaccent') === true &&
+		prev.features?.includes('unaccent') !== true
+	)
+		steps.push(...unaccentSteps());
 	const base = applyRenames(prev, options.renames ?? [], steps);
 	const prevByName = new Map(base.tables.map((t) => [t.name, t]));
 	const nextByName = new Map(next.tables.map((t) => [t.name, t]));
@@ -242,7 +283,7 @@ export function diffSnapshots(
 				sql: `alter table ${q(p.name)} drop constraint ${q(x.name)}`,
 				destructive: false,
 			});
-		const ix = changes(p.indexes, n.indexes);
+		const ix = indexChanges(p, n);
 		for (const x of ix.drop)
 			steps.push({ sql: `drop index ${q(x.name)}`, destructive: false });
 		for (const group of [
@@ -291,7 +332,7 @@ export function diffSnapshots(
 			steps.push({ sql: indexSql(t.name, x), destructive: false });
 	}
 	for (const { p, n } of kept)
-		for (const x of changes(p.indexes, n.indexes).add)
+		for (const x of indexChanges(p, n).add)
 			steps.push({ sql: indexSql(n.name, x), destructive: false });
 	for (const t of created)
 		for (const fk of t.foreignKeys)
@@ -332,11 +373,24 @@ function columnSteps(p: TableSnapshot, n: TableSnapshot): Step[] {
 	const table = q(n.name);
 	for (const c of n.columns) {
 		const old = p.columns.find((x) => x.name === c.name);
+		if (old !== undefined && old.generated !== c.generated) {
+			// A generated expression cannot be altered: the column is rebuilt from its sources.
+			steps.push({
+				sql: `alter table ${table} drop column ${q(c.name)}`,
+				destructive: false,
+				review: `rebuilds ${n.name}.${c.name}: its expression changed, the values are recomputed`,
+			});
+			steps.push({
+				sql: `alter table ${table} add column ${columnDef(c)}`,
+				destructive: false,
+			});
+			continue;
+		}
 		if (old === undefined) {
 			steps.push({
 				sql: `alter table ${table} add column ${columnDef(c)}`,
 				destructive: false,
-				...(c.notNull && c.default === undefined
+				...(c.notNull && c.default === undefined && c.generated === undefined
 					? {
 							review: `adds not null column ${n.name}.${c.name} without a default: fails when the table has rows`,
 						}

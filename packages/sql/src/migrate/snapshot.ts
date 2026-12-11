@@ -1,5 +1,10 @@
 import { type AnyTable, type ColRef, metaOf } from '../schema';
 import type { AnyColumn } from '../schema/column';
+import {
+	normalizeSearch,
+	type SearchSpec,
+	UNACCENT_FUNCTION,
+} from '../schema/search';
 
 export interface ColumnSnapshot {
 	readonly name: string;
@@ -7,6 +12,8 @@ export interface ColumnSnapshot {
 	readonly notNull: boolean;
 	/** SQL text of the database default; absent when the default is generated in TypeScript. */
 	readonly default?: string;
+	/** SQL of a stored generated column's expression. */
+	readonly generated?: string;
 }
 
 export interface UniqueSnapshot {
@@ -19,6 +26,8 @@ export interface IndexSnapshot {
 	readonly columns: readonly string[];
 	readonly unique: boolean;
 	readonly where?: string;
+	/** The access method when not btree (`gin`…). */
+	readonly method?: string;
 }
 
 export interface ForeignKeySnapshot {
@@ -58,7 +67,11 @@ export interface TableSnapshot {
 export interface Snapshot {
 	readonly version: 1;
 	readonly tables: readonly TableSnapshot[];
+	/** Database features the tables need, e.g. `unaccent`; absent when none. */
+	readonly features?: readonly SnapshotFeature[];
 }
+
+export type SnapshotFeature = 'unaccent';
 
 export const emptySnapshot: Snapshot = { version: 1, tables: [] };
 
@@ -86,6 +99,28 @@ function defaultOf(column: AnyColumn): string | undefined {
 	return literal(def.value, column.meta.sqlType);
 }
 
+/** The expression of a generated search vector, in database column names. */
+function searchExpression(
+	spec: SearchSpec,
+	table: string,
+	dbNames: ReadonlyMap<string, string>,
+	known: (key: string) => boolean,
+): string {
+	const config = `${quoteString(spec.language)}::regconfig`;
+	const parts = normalizeSearch(spec, table, known).map(
+		({ column, weight }) => {
+			const text = `coalesce(${quoteIdent(dbNames.get(column) ?? column)}, '')`;
+			const body =
+				spec.unaccent === true ? `${UNACCENT_FUNCTION}(${text})` : text;
+			const vector = `to_tsvector(${config}, ${body})`;
+			return weight === undefined
+				? vector
+				: `setweight(${vector}, ${quoteString(weight)})`;
+		},
+	);
+	return parts.join(' || ');
+}
+
 function snapshotTable(t: AnyTable): TableSnapshot {
 	const meta = metaOf(t);
 	const name = meta.dbName;
@@ -95,16 +130,35 @@ function snapshotTable(t: AnyTable): TableSnapshot {
 	const uniques: UniqueSnapshot[] = [];
 	const foreignKeys: ForeignKeySnapshot[] = [];
 	const checks: CheckSnapshot[] = [];
+	for (const [key, ref] of Object.entries(t)) {
+		if (meta.columns[key] !== undefined) names.set(key, (ref as ColRef).dbName);
+	}
+	const searchIndexes: IndexSnapshot[] = [];
 	for (const [key, column] of Object.entries(meta.columns)) {
-		const colName =
-			(t as unknown as Record<string, ColRef>)[key]?.dbName ?? key;
-		names.set(key, colName);
+		const colName = names.get(key) ?? key;
 		const def = defaultOf(column);
+		const generated =
+			column.meta.generated === undefined
+				? undefined
+				: searchExpression(
+						column.meta.generated,
+						name,
+						names,
+						(source) => meta.columns[source]?.meta.generated === undefined,
+					);
+		if (generated !== undefined)
+			searchIndexes.push({
+				name: `${name}_${colName}_idx`,
+				columns: [colName],
+				unique: false,
+				method: 'gin',
+			});
 		columns.push({
 			name: colName,
 			type: column.meta.sqlType,
 			notNull: column.meta.notNull,
 			...(def === undefined ? {} : { default: def }),
+			...(generated === undefined ? {} : { generated }),
 		});
 		if (column.meta.primaryKey) primaryKey.push(colName);
 		if (column.meta.unique)
@@ -136,8 +190,12 @@ function snapshotTable(t: AnyTable): TableSnapshot {
 			columns: cols,
 			unique: ix.unique,
 			...(ix.where === undefined ? {} : { where: ix.where.text }),
+			...(ix.method === undefined || ix.method === 'btree'
+				? {}
+				: { method: ix.method }),
 		};
 	});
+	indexes.push(...searchIndexes);
 	const tenantColumn =
 		meta.tenant === undefined ? undefined : names.get(meta.tenant);
 	return {
@@ -163,7 +221,14 @@ function snapshotTable(t: AnyTable): TableSnapshot {
 export function snapshotOf(tables: readonly AnyTable[]): Snapshot {
 	const described = tables.map(snapshotTable);
 	described.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-	return { version: 1, tables: described };
+	const needsUnaccent = described.some((t) =>
+		t.columns.some((c) => c.generated?.includes(`${UNACCENT_FUNCTION}(`)),
+	);
+	return {
+		version: 1,
+		tables: described,
+		...(needsUnaccent ? { features: ['unaccent' as const] } : {}),
+	};
 }
 
 export const serializeSnapshot = (snapshot: Snapshot): string =>
