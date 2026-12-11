@@ -84,3 +84,46 @@ try {
 ## Running the specs
 
 The specs need PostgreSQL. `bun run db:up` starts `postgres:17-alpine` on port 54329 (`bun run db:down` stops it). Set `SQL_TEST_URL` to use another server; without a reachable database the specs skip with a message. For specs of your own code, see the [testing guide](testing.md).
+
+## Telemetry and slow queries
+
+`createDb({ instrument })` takes an `Instrument` that wraps every query and
+every transaction (a savepoint included), so the core has no telemetry
+dependency. A hook gets the work as `next()` and must return its result.
+
+```ts
+import { createDb, slowQueryLogger } from '@softistx/sql';
+
+const db = createDb({
+  url,
+  instrument: slowQueryLogger({
+    thresholdMs: 500, // default
+    log: ({ text, durationMs }) => console.warn(`slow query ${durationMs} ms: ${text}`),
+  }),
+});
+```
+
+`@softistx/sql/telemetry` adapts it to `@softistx/telemetry` (an optional peer):
+
+```ts
+import { composeInstruments } from '@softistx/sql';
+import { telemetryInstrument } from '@softistx/sql/telemetry';
+
+const db = createDb({
+  url,
+  instrument: telemetryInstrument({
+    slowQuery: { thresholdMs: 250, log: (slow) => logger.warn('slow query', { ...slow }) },
+    // includeParameters: true, // opt in: parameters can hold personal data
+  }),
+});
+```
+
+Each query is a `client` span named after its verb (`select`, `insert`...)
+with `db.system=postgresql`, `db.query.text` (the statement, with `$1` markers),
+`db.response.returned_rows`. Each transaction is a `transaction` span
+(`db.transaction.isolation`, `db.transaction.attempt`, one span per retry) and
+a nested one a `savepoint` span, parenting the queries run inside. A failure
+marks the span as errored, with the SQLSTATE in `db.response.status_code`.
+Parameters are never on the span or in the slow-query report unless
+`includeParameters` is set (spans only). `composeInstruments(a, b)` runs
+several instruments around the same work.
