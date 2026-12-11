@@ -29,6 +29,11 @@
 			"types": "./dist/testing/index.d.ts",
 			"import": "./dist/testing/index.js",
 			"default": "./dist/testing/index.js"
+		},
+		"./outbox": {
+			"types": "./dist/outbox/index.d.ts",
+			"import": "./dist/outbox/index.js",
+			"default": "./dist/outbox/index.js"
 		}
 	},
 	"keywords": [
@@ -56,6 +61,7 @@
 			"src/index.ts",
 			"src/migrate/index.ts",
 			"src/testing/index.ts",
+			"src/outbox/index.ts",
 			"src/migrate/cli.ts"
 		]
 	},
@@ -65,9 +71,15 @@
 	},
 	"peerDependencies": {
 		"zod": "^4.0.0",
-		"typescript": "^6.0.3 || ^7.0.0"
+		"typescript": "^6.0.3 || ^7.0.0",
+		"@softistx/redis": ">=0.24.0"
 	},
 	"bin": {
 		"sql": "./dist/migrate/cli.js"
+	},
+	"peerDependenciesMeta": {
+		"@softistx/redis": {
+			"optional": true
+		}
 	}
 }
