@@ -17,16 +17,16 @@ const rows = await q.run(executor); // { id: string; total: string }[]
 
 ## Running: the `Executor`
 
-A query runs on anything with `unsafe(text, params)`: a `Bun.SQL` instance, a transaction handle or a test double.
+A query runs on any `Executor`, the one-method interface of the connection layer: a `Db`, a transaction handle (`tx`) or a test double.
 
 ```ts
 interface Executor {
-	unsafe(text: string, params?: readonly unknown[]): PromiseLike<ExecRows>;
+	query<T>(text: string, params?: readonly unknown[]): Promise<T[]>;
 }
 ```
 
 - `query.run(executor, options?)` returns every row; `query.first(...)` the first or `undefined`.
-- A mutation without `.returning()` has `run(executor)` returning `{ count }`.
+- A mutation without `.returning()` has `run(executor)` returning `{ count }` (the driver's affected-row count when the executor reports one, else the number of rows returned).
 - `query.toSQL()` compiles without running.
 
 ## Select

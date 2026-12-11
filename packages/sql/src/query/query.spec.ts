@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import type { Executor } from '../connection/types';
 import {
 	and,
 	avg,
@@ -30,7 +31,6 @@ import {
 	sum,
 	update,
 } from '../index';
-import type { Executor } from './executor';
 import { customers, orderLines, orders } from './fixtures';
 
 const UUID = /^[0-9a-f-]{36}$/;
@@ -38,9 +38,9 @@ const UUID = /^[0-9a-f-]{36}$/;
 function recorder(rows: Record<string, unknown>[] = []) {
 	const calls: { text: string; params: readonly unknown[] }[] = [];
 	const executor: Executor = {
-		unsafe: async (text, params = []) => {
+		query: async <T>(text: string, params: readonly unknown[] = []) => {
 			calls.push({ text, params });
-			return Object.assign(rows, { count: rows.length });
+			return Object.assign(rows, { count: rows.length }) as unknown as T[];
 		},
 	};
 	return { calls, executor };

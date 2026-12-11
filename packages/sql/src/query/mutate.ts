@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { Executor } from '../connection/types';
 import {
 	type AnyColumn,
 	type AnyTable,
@@ -17,7 +18,6 @@ import {
 	quote,
 } from './context';
 import { collectCtes, writeWith } from './ctes';
-import type { Executor } from './executor';
 import { Expr } from './expr';
 import { type RowShape, Runnable, runCount } from './run';
 import type { Picked } from './select';

@@ -1,6 +1,5 @@
 export type { Buildable, Compiled } from './context';
 export { type CteTable, cte } from './cte';
-export type { ExecRows, Executor } from './executor';
 export {
 	Agg,
 	and,

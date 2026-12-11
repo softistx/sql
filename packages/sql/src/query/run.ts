@@ -1,11 +1,11 @@
 import type { z } from 'zod';
+import type { Executor } from '../connection/types';
 import {
 	type Buildable,
 	type Compiled,
 	compile,
 	type ParamCtx,
 } from './context';
-import type { Executor } from './executor';
 
 export interface RunOptions {
 	/**
@@ -55,7 +55,7 @@ export async function runRows(
 	options?: RunOptions,
 ): Promise<Record<string, unknown>[]> {
 	const { text, params } = compile(source);
-	const raw = await executor.unsafe(text, params);
+	const raw = await executor.query<Record<string, unknown>>(text, params);
 	const rows = Array.from(raw, (row) => shape.decode?.(row) ?? row);
 	if (shouldValidate(options)) {
 		const schema = shape.schema?.();
@@ -99,6 +99,7 @@ export async function runCount(
 	executor: Executor,
 ): Promise<{ count: number }> {
 	const { text, params } = compile(source);
-	const result = await executor.unsafe(text, params);
+	const result: { length: number; count?: number | null } =
+		await executor.query(text, params);
 	return { count: result.count ?? result.length };
 }

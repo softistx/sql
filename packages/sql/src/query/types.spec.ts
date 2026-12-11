@@ -1,4 +1,5 @@
 import { describe, expectTypeOf, test } from 'bun:test';
+import type { Db, Executor, Tx } from '../connection/types';
 import {
 	avg,
 	count,
@@ -16,7 +17,6 @@ import {
 	update,
 } from '../index';
 import type { Insert, Row } from '../schema';
-import type { Executor } from './executor';
 import { customers, orderLines, orders } from './fixtures';
 
 type HasAny<T, D extends readonly 1[] = []> = 0 extends 1 & T
@@ -163,7 +163,8 @@ describe('query types (checked by bun check)', () => {
 		sql.param(orders.total, 5);
 	});
 
-	test('Bun.SQL and a transaction-like handle are executors', () => {
-		expectTypeOf<Bun.SQL>().toMatchTypeOf<Executor>();
+	test('a database handle and a transaction are executors', () => {
+		expectTypeOf<Db>().toMatchTypeOf<Executor>();
+		expectTypeOf<Tx>().toMatchTypeOf<Executor>();
 	});
 });

@@ -1,6 +1,6 @@
+import type { Executor } from '../connection/types';
 import { type AnyTable, ColRef, metaOf, tableMeta } from '../schema';
 import { type Compiled, compile, type ParamCtx, quote } from './context';
-import type { Executor } from './executor';
 import { Expr } from './expr';
 import type { RunOptions } from './run';
 import { runRows } from './run';
