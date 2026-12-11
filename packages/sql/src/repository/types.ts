@@ -6,7 +6,7 @@ type Prettify<T> = { [K in keyof T]: T[K] } & {};
 export type RowKey<T extends AnyTable> = keyof Row<T> & string;
 
 /** A column key, or `[key, direction]`. */
-export type OrderBy<T extends AnyTable> =
+export type RepoOrderBy<T extends AnyTable> =
 	| RowKey<T>
 	| readonly [RowKey<T>, 'asc' | 'desc'];
 
@@ -31,8 +31,8 @@ export interface ReadOptions<T extends AnyTable> {
 	readonly withDeleted?: boolean | undefined;
 }
 
-export interface FindOptions<T extends AnyTable> extends ReadOptions<T> {
-	readonly orderBy?: readonly OrderBy<T>[] | undefined;
+export interface RepoFindOptions<T extends AnyTable> extends ReadOptions<T> {
+	readonly orderBy?: readonly RepoOrderBy<T>[] | undefined;
 	readonly limit?: number | undefined;
 	readonly offset?: number | undefined;
 }
@@ -52,7 +52,7 @@ export interface ConnectionOptions<T extends AnyTable> extends ReadOptions<T> {
 	readonly last?: number | undefined;
 	readonly before?: string | undefined;
 	/** Order columns, all not null; the primary key is appended as the tie-breaker. */
-	readonly orderBy?: readonly OrderBy<T>[] | undefined;
+	readonly orderBy?: readonly RepoOrderBy<T>[] | undefined;
 }
 
 export interface Edge<T extends AnyTable> {

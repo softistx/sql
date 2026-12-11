@@ -24,10 +24,10 @@ import { type Facts, factsOf, managedKeys, touch } from './facts';
 import type {
 	Connection,
 	ConnectionOptions,
-	FindOptions,
-	OrderBy,
 	ReadOptions,
+	RepoFindOptions,
 	RepoInsert,
+	RepoOrderBy,
 	RepositoryOptions,
 	UpdateOptions,
 	Where,
@@ -142,7 +142,7 @@ export class Repository<T extends AnyTable> {
 	}
 
 	private order(
-		orderBy: readonly OrderBy<T>[] | undefined,
+		orderBy: readonly RepoOrderBy<T>[] | undefined,
 	): { key: string; ref: ColRef; dir: 'asc' | 'desc' }[] {
 		return (orderBy ?? []).map((o) => {
 			const [key, dir] = typeof o === 'string' ? [o, 'asc' as const] : o;
@@ -198,7 +198,7 @@ export class Repository<T extends AnyTable> {
 		});
 	}
 
-	find(options: FindOptions<T> = {}): Promise<Row<T>[]> {
+	find(options: RepoFindOptions<T> = {}): Promise<Row<T>[]> {
 		return this.exec((ex) =>
 			this.rows(
 				ex,
@@ -255,7 +255,7 @@ export class Repository<T extends AnyTable> {
 	 * another version raises `VersionConflictError`. Returns `undefined` when
 	 * no visible row has this id.
 	 */
-	update(
+	async update(
 		id: unknown,
 		patch: Partial<Row<T>>,
 		options: UpdateOptions = {},
@@ -381,7 +381,7 @@ export class Repository<T extends AnyTable> {
 	}
 
 	/** A Relay-style page: opaque cursors over the order columns and the primary key. */
-	connection(options: ConnectionOptions<T>): Promise<Connection<T>> {
+	async connection(options: ConnectionOptions<T>): Promise<Connection<T>> {
 		const { first, last, after, before } = options;
 		if ((first === undefined) === (last === undefined))
 			throw new Error('connection needs exactly one of first and last');

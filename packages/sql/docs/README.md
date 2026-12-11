@@ -7,3 +7,4 @@ In design. The plan is in the [roadmap](roadmap.md).
 - [Query guide](query.md): the builder, raw SQL, upserts, CTEs and row validation.
 - [Testing](testing.md): ephemeral databases per spec file, cloned from a template.
 - [Relations](relations.md): `relations`, nested `with` in one statement, the batch loader.
+- [Repositories](repositories.md): tenant scope with RLS, soft delete, actors, versions, cursor pagination.

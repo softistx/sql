@@ -239,3 +239,52 @@ describe('diff', () => {
 		expect(() => parseRename('bad')).toThrow('Invalid rename');
 	});
 });
+
+describe('row level security', () => {
+	const tenantTable = (withTenant: boolean) =>
+		table(
+			'docs',
+			{ id: uuidPrimaryKey(), organisationId: uuid().notNull() },
+			withTenant ? { tenant: 'organisationId' } : {},
+		);
+
+	test('a tenant table is created with enable, force and a policy', () => {
+		const steps = diffSnapshots(emptySnapshot, snapshotOf([tenantTable(true)]));
+		const sqls = sqlOf(steps);
+		expect(sqls.some((s) => s.includes('enable row level security'))).toBe(
+			true,
+		);
+		expect(sqls.some((s) => s.includes('force row level security'))).toBe(true);
+		const policy = sqls.find((s) => s.startsWith('create policy'));
+		expect(policy).toContain('"docs_tenant"');
+		expect(policy).toContain("current_setting('app.tenant', true)");
+		expect(policy).toContain('nullif');
+	});
+
+	test('dropping the option drops the policy and disables RLS', () => {
+		const steps = diffSnapshots(
+			snapshotOf([tenantTable(true)]),
+			snapshotOf([tenantTable(false)]),
+		);
+		const sqls = sqlOf(steps);
+		expect(sqls.some((s) => s.startsWith('drop policy'))).toBe(true);
+		expect(sqls.some((s) => s.includes('disable row level security'))).toBe(
+			true,
+		);
+	});
+
+	test('adding the option to an existing table enables it', () => {
+		const sqls = sqlOf(
+			diffSnapshots(
+				snapshotOf([tenantTable(false)]),
+				snapshotOf([tenantTable(true)]),
+			),
+		);
+		expect(sqls.some((s) => s.startsWith('create policy'))).toBe(true);
+	});
+
+	test('no change emits nothing', () => {
+		const a = snapshotOf([tenantTable(true)]);
+		expect(diffSnapshots(a, a)).toEqual([]);
+	});
+});
