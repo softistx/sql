@@ -113,6 +113,21 @@ describe.skipIf(!dbs.available)('orders', () => {
 
 See the [testing guide](https://github.com/softistx/sql/blob/develop/packages/sql/docs/testing.md).
 
+## Relations
+
+```ts
+const orderRelations = relations(orders, ({ one, many }) => ({
+	customer: one(customers, { from: orders.customerId, to: customers.id }),
+	lines: many(orderLines, { from: orders.id, to: orderLines.orderId }),
+}));
+const rdb = relational(db, defineRelations(orderRelations /* … */));
+
+const rows = await rdb.find(orders, { with: { customer: true, lines: { limit: 5 } } });
+rows[0]?.lines; // typed array, one SQL statement
+```
+
+`createLoader(db, table, key, { scope })` batches per-request lookups, tenant-aware. See [relations](docs/relations.md).
+
 ## Migrations
 
 Generated SQL diffs, a committed snapshot and an advisory-locked, checksummed
