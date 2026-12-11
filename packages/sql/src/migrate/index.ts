@@ -5,6 +5,7 @@ export {
 	type Rename,
 	renderSteps,
 	type Step,
+	TENANT_SETTING,
 } from './diff';
 export {
 	type CheckResult,
@@ -29,6 +30,7 @@ export {
 export {
 	emptySnapshot,
 	parseSnapshot,
+	type RowSecuritySnapshot,
 	type Snapshot,
 	serializeSnapshot,
 	snapshotOf,

@@ -128,6 +128,21 @@ rows[0]?.lines; // typed array, one SQL statement
 
 `createLoader(db, table, key, { scope })` batches per-request lookups, tenant-aware. See [relations](docs/relations.md).
 
+## Repositories
+
+```ts
+export const projects = table('projects', { id: uuidPrimaryKey(), organisationId: uuid().notNull(), name: text().notNull() },
+	{ tenant: 'organisationId', softDelete: true, actors: true, version: true });
+
+const mine = repository(db, projects).scoped(organisationId, userId);
+const row = await mine.insert({ name: 'Launch' });
+await mine.update(row.id, { name: 'v2' }, { expectedVersion: row.version }); // VersionConflictError on mismatch
+await mine.softDelete(row.id); // hidden, restorable, cascades along onDelete: 'cascade'
+const page = await mine.connection({ first: 20, orderBy: [['name', 'asc']] }); // edges, cursors, pageInfo
+```
+
+`tenant` enables row level security (a policy the migration diff emits) and every scoped call also filters by tenant in code. The application role must not be a superuser or hold BYPASSRLS. See [repositories](docs/repositories.md).
+
 ## Migrations
 
 Generated SQL diffs, a committed snapshot and an advisory-locked, checksummed
