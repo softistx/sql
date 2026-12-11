@@ -111,7 +111,11 @@ describe.skipIf(!available)('connection (PostgreSQL)', () => {
 		test('isolation level applies', async () => {
 			const level = await db.transaction(
 				async (tx) =>
-					(await tx.query<{ l: string }>("select current_setting('transaction_isolation') as l"))[0]?.l,
+					(
+						await tx.query<{ l: string }>(
+							"select current_setting('transaction_isolation') as l",
+						)
+					)[0]?.l,
 				{ isolation: 'serializable' },
 			);
 			expect(level).toBe('serializable');

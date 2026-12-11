@@ -73,6 +73,28 @@ await db.close();
 
 See the [connection guide](https://github.com/softistx/sql/blob/develop/packages/sql/docs/connection.md).
 
+## Queries
+
+A typed, SQL-shaped builder and typed raw SQL. Every statement compiles to `{ text, params }` with `$n` parameters and runs on any executor (`Bun.SQL`, a transaction).
+
+```ts
+import { and, count, eq, gt, insert, select, sql } from '@softistx/sql';
+
+const paid = await select({ id: orders.id, who: customers.name }) // who: string | null
+	.from(orders)
+	.leftJoin(customers, eq(orders.customerId, customers.id))
+	.where(and(eq(orders.status, 'paid'), gt(orders.total, '10')))
+	.limit(20)
+	.run(db);
+
+const [row] = await insert(customers).values({ name: 'Ada' }).returning().run(db);
+
+const stats = await sql<{ id: string; n: number }>`
+	select ${orders.id} as id, count(*)::int as n from ${orders} group by ${orders.id}`.run(db);
+```
+
+Selects, joins, aggregates, upserts, CTEs and raw SQL are in the [query guide](https://github.com/softistx/sql/blob/develop/packages/sql/docs/query.md). Returned rows are validated against the derived Zod schema outside production.
+
 MIT
 
 ## Migrations
