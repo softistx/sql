@@ -1,0 +1,159 @@
+import { z } from 'zod';
+import { type ColumnDefault, SqlExpression, uuidv7 } from './defaults';
+
+export type ReferentialAction =
+	| 'cascade'
+	| 'restrict'
+	| 'set null'
+	| 'set default'
+	| 'no action';
+
+export interface ForeignKeyOptions {
+	readonly onDelete?: ReferentialAction;
+	readonly onUpdate?: ReferentialAction;
+}
+
+/** A reference to a column of a table: its table, key, database names and type. */
+export class ColRef<
+	N extends string = string,
+	K extends string = string,
+	T = unknown,
+	Nn extends boolean = boolean,
+> {
+	declare readonly phantom: { readonly type: T; readonly notNull: Nn };
+	constructor(
+		readonly tableName: N,
+		readonly key: K,
+		readonly dbTable: string,
+		readonly dbName: string,
+	) {}
+	/** The qualified, quoted name: `"orders"."total"`. */
+	get qualified(): string {
+		return `"${this.dbTable}"."${this.dbName}"`;
+	}
+}
+
+export interface ColumnMeta<T> {
+	readonly sqlType: string;
+	readonly notNull: boolean;
+	readonly primaryKey: boolean;
+	readonly unique: boolean;
+	readonly default: ColumnDefault<T> | undefined;
+	readonly dbName: string | undefined;
+	readonly enumValues: readonly string[] | undefined;
+	readonly references:
+		| {
+				readonly target: () => ColRef;
+				readonly options: ForeignKeyOptions;
+		  }
+		| undefined;
+}
+
+/**
+ * A column builder. Type parameters, all phantom: `T` the data type, `Nn` not
+ * null, `Hd` has a default, `Pk` primary key. Nullable and without default
+ * until said otherwise.
+ */
+export class Column<
+	T = unknown,
+	Nn extends boolean = boolean,
+	Hd extends boolean = boolean,
+	Pk extends boolean = boolean,
+> {
+	declare readonly phantom: {
+		readonly type: T;
+		readonly notNull: Nn;
+		readonly hasDefault: Hd;
+		readonly primaryKey: Pk;
+	};
+
+	constructor(
+		readonly zod: z.ZodType<T>,
+		readonly meta: ColumnMeta<T>,
+	) {}
+
+	private with(patch: Partial<ColumnMeta<T>>): ColumnMeta<T> {
+		return { ...this.meta, ...patch };
+	}
+
+	notNull(): Column<T, true, Hd, Pk> {
+		return new Column(this.zod, this.with({ notNull: true }));
+	}
+
+	primaryKey(): Column<T, true, Hd, true> {
+		return new Column(this.zod, this.with({ primaryKey: true, notNull: true }));
+	}
+
+	unique(): Column<T, Nn, Hd, Pk> {
+		return new Column(this.zod, this.with({ unique: true }));
+	}
+
+	/**
+	 * A default for inserts that leave the column out: a static value, a
+	 * `sqlExpr(...)` the database evaluates, or a function run in TypeScript.
+	 */
+	default(value: T | SqlExpression | (() => T)): Column<T, Nn, true, Pk> {
+		const def: ColumnDefault<T> =
+			value instanceof SqlExpression
+				? { kind: 'sql', expression: value }
+				: typeof value === 'function'
+					? { kind: 'generate', generate: value as () => T }
+					: { kind: 'value', value };
+		return new Column(this.zod, this.with({ default: def }));
+	}
+
+	/** A foreign key to another table's column of the same type. */
+	references(
+		target: () => ColRef<string, string, T, boolean>,
+		options: ForeignKeyOptions = {},
+	): Column<T, Nn, Hd, Pk> {
+		return new Column(this.zod, this.with({ references: { target, options } }));
+	}
+
+	/** Overrides the database column name (the default is snake_case of the key). */
+	name(dbName: string): Column<T, Nn, Hd, Pk> {
+		return new Column(this.zod, this.with({ dbName }));
+	}
+}
+
+export type AnyColumn = Column<unknown, boolean, boolean, boolean>;
+
+function make<T>(
+	sqlType: string,
+	schema: z.ZodType<T>,
+	enumValues?: readonly string[],
+): Column<T, false, false, false> {
+	return new Column<T, false, false, false>(schema, {
+		sqlType,
+		notNull: false,
+		primaryKey: false,
+		unique: false,
+		default: undefined,
+		dbName: undefined,
+		enumValues,
+		references: undefined,
+	});
+}
+
+export const uuid = () => make<string>('uuid', z.uuid());
+export const text = () => make<string>('text', z.string());
+export const integer = () => make<number>('integer', z.int32());
+export const bigint = () => make<bigint>('bigint', z.bigint());
+/** Exact decimal, read and written as a string to keep its precision. */
+export const numeric = () =>
+	make<string>('numeric', z.string().regex(/^-?\d+(\.\d+)?$/));
+export const boolean = () => make<boolean>('boolean', z.boolean());
+export const timestamptz = () => make<Date>('timestamptz', z.date());
+
+/** A text column restricted to the given values (a check constraint). */
+export const enumeration = <const V extends readonly [string, ...string[]]>(
+	values: V,
+) => make<V[number]>('text', z.enum(values), values);
+
+/** A jsonb column typed by a Zod schema, or by the type argument alone. */
+export function jsonb<T = unknown>(schema?: z.ZodType<T>) {
+	return make<T>('jsonb', schema ?? (z.unknown() as z.ZodType<T>));
+}
+
+/** A uuid primary key whose UUIDv7 is generated in TypeScript on insert. */
+export const uuidPrimaryKey = () => uuid().primaryKey().default(uuidv7);

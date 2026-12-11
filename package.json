@@ -7,7 +7,8 @@
 	],
 	"scripts": {
 		"build": "bun run --filter './packages/*' build",
-		"typecheck": "bun run typecheck:scripts && bun run --filter './packages/*' typecheck",
+		"typecheck": "bun run typecheck:scripts && bun run --filter './packages/*' typecheck && bun run typecheck:budget",
+		"typecheck:budget": "bun run scripts/typecheck-budget.ts packages/sql",
 		"typecheck:scripts": "bun check -p scripts/tsconfig.json",
 		"test": "bun run --filter './packages/*' test",
 		"fix": "biome check",
