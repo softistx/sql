@@ -25,11 +25,13 @@
         "zod": "^4.6.7",
       },
       "peerDependencies": {
+        "@softistx/redis": ">=0.24.0",
         "@softistx/telemetry": "^0.5.0",
         "typescript": "^6.0.3 || ^7.0.0",
         "zod": "^4.0.0",
       },
       "optionalPeers": [
+        "@softistx/redis",
         "@softistx/telemetry",
       ],
     },

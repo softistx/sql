@@ -1,0 +1,197 @@
+import { SQL } from 'bun';
+import type { Db } from '../connection';
+import { DEFAULT_CHANNEL } from './table';
+
+/** One claimed row, as the port receives it. */
+export interface OutboxRecord {
+	/** The outbox row id: use it as the idempotency key downstream. */
+	readonly id: string;
+	readonly topic: string;
+	readonly key: string | null;
+	readonly payload: unknown;
+	/** Failed attempts before this one. */
+	readonly attempts: number;
+}
+
+/** Where messages go. Throw to have the relay retry with backoff. */
+export interface OutboxPort {
+	send(record: OutboxRecord): Promise<void>;
+}
+
+/** Subscribes to a NOTIFY channel; resolves with its unsubscribe function. */
+export type Listener = (
+	channel: string,
+	onNotify: () => void,
+) => Promise<() => Promise<void>>;
+
+/** A LISTEN on its own connection (Bun.SQL), closed by the returned function. */
+export function pgListener(url: string): Listener {
+	return async (channel, onNotify) => {
+		const sql = new SQL({ url, max: 1, adapter: 'postgres' });
+		await sql.listen(channel, () => onNotify());
+		return () => sql.close();
+	};
+}
+
+export interface OutboxRelayOptions {
+	readonly db: Db;
+	readonly port: OutboxPort;
+	/** Wakes the relay on NOTIFY, e.g. `pgListener(url)`. Without it the relay only polls. */
+	readonly listener?: Listener;
+	/** Default `softistx_outbox`. */
+	readonly channel?: string;
+	/** Fallback poll, also what picks up retries that became due. Default 5000 ms. */
+	readonly pollIntervalMs?: number;
+	/** Rows claimed per transaction. Default 50. */
+	readonly batchSize?: number;
+	/** Sends before a row is parked in `failed_at`. Default 10. */
+	readonly maxAttempts?: number;
+	/** Retry delay: `min(maxMs, baseMs * 2^(attempts-1))`. Defaults 500 ms and 60 s. */
+	readonly backoff?: { readonly baseMs?: number; readonly maxMs?: number };
+	/** Receives a failed send or a failed cycle. */
+	readonly onError?: (error: unknown, record?: OutboxRecord) => void;
+}
+
+export interface OutboxRelay {
+	/** Starts listening and polling. Idempotent. */
+	start(): Promise<void>;
+	/** Claims and forwards what is due, until nothing is left. Returns the rows sent. */
+	flush(): Promise<number>;
+	/** Stops waking, waits for the cycle in progress, unsubscribes. */
+	stop(): Promise<void>;
+}
+
+interface Row {
+	id: string;
+	topic: string;
+	key: string | null;
+	payload: unknown;
+	attempts: number;
+}
+
+export function createOutboxRelay(options: OutboxRelayOptions): OutboxRelay {
+	const { db, port } = options;
+	const channel = options.channel ?? DEFAULT_CHANNEL;
+	const pollMs = options.pollIntervalMs ?? 5000;
+	const batchSize = options.batchSize ?? 50;
+	const maxAttempts = options.maxAttempts ?? 10;
+	const baseMs = options.backoff?.baseMs ?? 500;
+	const maxMs = options.backoff?.maxMs ?? 60_000;
+
+	let running = false;
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	let unlisten: (() => Promise<void>) | undefined;
+	let current: Promise<unknown> = Promise.resolve();
+	let pending = false;
+
+	const report = (error: unknown, record?: OutboxRecord) => {
+		try {
+			options.onError?.(error, record);
+		} catch {
+			// A throwing hook must not stop the relay.
+		}
+	};
+
+	/** One transaction: claim a batch, forward each row, mark it. Returns rows sent. */
+	const cycle = async (): Promise<{ claimed: number; sent: number }> =>
+		db.transaction(async (tx) => {
+			const rows = await tx.query<Row>(
+				`select id, topic, key, payload, attempts from outbox
+				 where sent_at is null and failed_at is null and available_at <= now()
+				 order by created_at, id
+				 limit $1
+				 for update skip locked`,
+				[batchSize],
+			);
+			let sent = 0;
+			for (const row of rows) {
+				const record: OutboxRecord = {
+					id: row.id,
+					topic: row.topic,
+					key: row.key,
+					payload:
+						typeof row.payload === 'string'
+							? JSON.parse(row.payload)
+							: row.payload,
+					attempts: row.attempts,
+				};
+				try {
+					await port.send(record);
+					await tx.query('update outbox set sent_at = now() where id = $1', [
+						row.id,
+					]);
+					sent++;
+				} catch (error) {
+					report(error, record);
+					const attempts = row.attempts + 1;
+					const message =
+						error instanceof Error ? error.message : String(error);
+					if (attempts >= maxAttempts) {
+						await tx.query(
+							'update outbox set attempts = $2, failed_at = now(), last_error = $3 where id = $1',
+							[row.id, attempts, message],
+						);
+					} else {
+						const delay = Math.min(maxMs, baseMs * 2 ** (attempts - 1));
+						await tx.query(
+							`update outbox set attempts = $2, last_error = $3,
+							 available_at = now() + ($4::int * interval '1 millisecond') where id = $1`,
+							[row.id, attempts, message, delay],
+						);
+					}
+				}
+			}
+			return { claimed: rows.length, sent };
+		});
+
+	const flush = async (): Promise<number> => {
+		let total = 0;
+		for (;;) {
+			const { claimed, sent } = await cycle();
+			total += sent;
+			if (claimed < batchSize) return total;
+		}
+	};
+
+	const schedule = (delay: number) => {
+		if (!running) return;
+		clearTimeout(timer);
+		timer = setTimeout(wake, delay);
+	};
+
+	/** Runs one drain at a time; a wake during a drain asks for one more. */
+	function wake(): void {
+		if (!running) return;
+		pending = true;
+		current = current.then(async () => {
+			while (running && pending) {
+				pending = false;
+				try {
+					await flush();
+				} catch (error) {
+					report(error);
+				}
+			}
+			schedule(pollMs);
+		});
+	}
+
+	return {
+		flush,
+		async start() {
+			if (running) return;
+			running = true;
+			if (options.listener !== undefined)
+				unlisten = await options.listener(channel, wake);
+			wake();
+		},
+		async stop() {
+			running = false;
+			clearTimeout(timer);
+			const off = unlisten;
+			unlisten = undefined;
+			await off?.().catch(() => undefined);
+			await current;
+		},
+	};
+}
