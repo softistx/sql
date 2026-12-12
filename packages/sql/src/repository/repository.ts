@@ -12,11 +12,11 @@ import {
 	type UpdateQuery,
 } from '../query';
 import type { AnyTable, ColRef, Row, SchemaNames } from '../schema';
-import { cascade } from './cascade';
+import { cascade, childrenOf } from './cascade';
 import { connectionPage, planConnection } from './connection';
 import type { OrderColumn } from './cursor';
 import { type Facts, factsOf, managedKeys, touch } from './facts';
-import { inTenant, type TenantTx } from './tenant';
+import { inTenant, isTransaction, type TenantTx } from './tenant';
 import type {
 	Connection,
 	ConnectionOptions,
@@ -37,6 +37,15 @@ interface Scope {
 }
 
 type Rec = Record<string, unknown>;
+
+/**
+ * What a write needs from its transaction:
+ * - `none`: one statement, or a read.
+ * - `statement`: one statement that may be followed by a read. Atomicity does
+ *   not matter on a db; on a `Tx` it keeps its savepoint.
+ * - `all`: several statements that all land or none (a cascade).
+ */
+type Atomicity = 'none' | 'statement' | 'all';
 
 /** The part of a select the repository chains, without the table's row types. */
 interface Chain {
@@ -105,30 +114,45 @@ export class Repository<T extends AnyTable> {
 		return this.with({ ...this.scope, actor });
 	}
 
+	/** Whether the call has a tenant to set, so it must run in a transaction on a db. */
+	private tenantToSet(): string | undefined {
+		return this.f.tenant === undefined ? undefined : this.scope.tenantId;
+	}
+
+	/**
+	 * Whether an untenanted call opens a transaction (or a savepoint on a
+	 * `Tx`): never for a read or a single statement on a db, always for a
+	 * multi-statement write, and for a `Tx` whenever the write asked for one.
+	 */
+	private needsTransaction(atomicity: Atomicity): boolean {
+		if (atomicity === 'none') return false;
+		return atomicity === 'all' || isTransaction(this.db);
+	}
+
 	/**
 	 * Runs `fn` on the db. A tenant table opens a transaction to set
-	 * `app.tenant`; `atomic` opens one too for a call of several statements
-	 * (a conflict check, a cascade). A single statement on a table without a
-	 * tenant runs on the db directly.
+	 * `app.tenant` (`set_config` is local to one); an untenanted call opens one
+	 * only when `needsTransaction` says so, so a single statement is one round
+	 * trip.
 	 */
 	private async exec<R>(
 		fn: (ex: RepoOps) => Promise<R>,
-		atomic = false,
+		atomicity: Atomicity = 'none',
 	): Promise<R> {
-		const tenantId = this.scope.tenantId;
 		if (
 			this.f.tenant !== undefined &&
-			tenantId === undefined &&
+			this.scope.tenantId === undefined &&
 			!this.scope.unscoped
 		)
 			throw new ScopeError(
 				`${this.f.name} is a tenant table: use scoped(tenantId), or unscoped() on purpose`,
 			);
-		if (!atomic && (this.f.tenant === undefined || tenantId === undefined))
-			return fn(this.db);
-		if (this.f.tenant === undefined || tenantId === undefined)
-			return this.db.transaction(fn);
-		return inTenant(this.db, tenantId, atomic, fn);
+		const tenantId = this.tenantToSet();
+		if (tenantId !== undefined)
+			return inTenant(this.db, tenantId, atomicity !== 'none', fn);
+		return this.needsTransaction(atomicity)
+			? this.db.transaction(fn)
+			: fn(this.db);
 	}
 
 	private tenantPredicate(): Expr | undefined {
@@ -307,6 +331,10 @@ export class Repository<T extends AnyTable> {
 			const [row] = rows;
 			if (row !== undefined || options.expectedVersion === undefined)
 				return row;
+			// The read that tells a conflict from a missing row needs no
+			// transaction of its own: a race between the two statements only
+			// picks which of two answers is returned, and each is right for
+			// some ordering of the concurrent writes.
 			const [current] = await this.rows(
 				ex,
 				and(eq(f.ref(f.pk), id as never), this.visible(options.withDeleted)),
@@ -320,7 +348,12 @@ export class Repository<T extends AnyTable> {
 				options.expectedVersion,
 				(current as Rec)['version'] as number,
 			);
-		}, true);
+		}, 'statement');
+	}
+
+	/** Whether deleting or restoring a row of this table reaches rows of other tables. */
+	private cascades(): boolean {
+		return childrenOf(this.table, this.db.names).length > 0;
 	}
 
 	/** Marks the row deleted, and the rows below it through cascading keys. */
@@ -330,25 +363,28 @@ export class Repository<T extends AnyTable> {
 			throw new UsageError(
 				`${f.name} has no soft delete: add softDelete: true`,
 			);
-		return this.exec(async (ex) => {
-			const at = new Date();
-			const set: Rec = {
-				deletedAt: at,
-				...(this.scope.actor === undefined
-					? {}
-					: { deletedBy: this.scope.actor }),
-				...touch(f, this.scope.actor, at),
-			};
-			const [row] = (await ex
-				.update(this.table)
-				.set(set as never)
-				.where(and(eq(f.ref(f.pk), id as never), this.visible(false)))
-				.returning()
-				.all()) as unknown as Row<T>[];
-			if (row === undefined) return undefined;
-			await cascade(this.cascadeContext(ex, at), this.table, [id], false);
-			return row;
-		}, true);
+		return this.exec(
+			async (ex) => {
+				const at = new Date();
+				const set: Rec = {
+					deletedAt: at,
+					...(this.scope.actor === undefined
+						? {}
+						: { deletedBy: this.scope.actor }),
+					...touch(f, this.scope.actor, at),
+				};
+				const [row] = (await ex
+					.update(this.table)
+					.set(set as never)
+					.where(and(eq(f.ref(f.pk), id as never), this.visible(false)))
+					.returning()
+					.all()) as unknown as Row<T>[];
+				if (row === undefined) return undefined;
+				await cascade(this.cascadeContext(ex, at), this.table, [id], false);
+				return row;
+			},
+			this.cascades() ? 'all' : 'statement',
+		);
 	}
 
 	/** Brings a soft-deleted row back, with the children deleted by the same call. */
@@ -384,7 +420,7 @@ export class Repository<T extends AnyTable> {
 				.all()) as unknown as Row<T>[];
 			await cascade(this.cascadeContext(ex, at), this.table, [id], true);
 			return row;
-		}, true);
+		}, 'all');
 	}
 
 	/** Removes the row for good (soft-deleted ones too); the database applies its cascades. */

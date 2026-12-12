@@ -18,7 +18,7 @@ The target is under 15 % over raw for the simple scenarios (insert one, select b
 
 - **Insert one** (2a): within the target.
 - **Select by primary key** (3a) and **list** (3b): within the target.
-- **Update with an optimistic version** (6) is **not**: about 2x raw. The repository's `update` runs in a transaction of its own (`begin`, the update, `commit`), so it costs the two extra round trips, not CPU. The query builder's `db.update(...)` has the same cost as raw SQL (about 190 µs against 180 µs here), so a hot path can use it with an explicit `version` condition today. Skipping the transaction when the call is a single statement is a known follow-up.
+- **Update with an optimistic version** (6) is within the target: about 7 % over raw (179 µs against 167 µs; drizzle 188 µs). The repository's `update` on a table without a tenant is one statement, with no `begin` and `commit`, so it costs the same round trip as raw SQL. It was about 2x raw (395 µs against 182 µs) while it ran in a transaction of its own. A tenant-scoped repository still runs in a transaction, because `set_config` is local to one, so its writes keep the two extra round trips.
 - **Row validation** (3c) is the non-production default. The table above runs with it off (`NODE_ENV=production`), as an application does in production. With it on, a select by primary key costs about 19 % more.
 - **Relations** (4a): `with` in one statement is about 17 % over a hand-written `jsonb_agg` statement, the cost of decoding the tree into typed rows. It is one statement, against one per level for a hand-written loop.
 

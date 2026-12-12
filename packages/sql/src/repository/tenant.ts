@@ -81,6 +81,9 @@ export const bindTenant = <H extends object>(host: H, state: TxTenant): H => {
 	return host;
 };
 
+/** Whether `host` is a `Tx` (a transaction or a savepoint handle) rather than a db. */
+export const isTransaction = (host: object): boolean => tenants.has(host);
+
 /** What a tenant-scoped call runs on: a db, or a `Tx` (a transaction or savepoint handle). */
 export interface TenantHost<X> {
 	transaction<V>(fn: (tx: X) => Promise<V>): Promise<V>;

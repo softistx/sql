@@ -29,6 +29,7 @@ The added columns are part of `Row`, `Insert` and `Update`. Declaring one yourse
 ## Scope
 
 - `repo.scoped(tenantId, actor?)` runs every call in a transaction (on the `Tx` itself when the repository was built over one) that first sets `app.tenant` (`set_config(..., true)`), and adds `tenant = id` to the query. Inserts fill the tenant column; giving another tenant throws `ScopeError`.
+- A repository on a table without a tenant (or `unscoped()`) runs a single-statement call, an `update` or a `softDelete` with nothing below it, on the db with no transaction. A multi-statement write, a soft-delete or restore that cascades, stays atomic. On a `Tx` the calls behave as before.
 - A repository over a tenant table refuses unscoped calls with `ScopeError`. `repo.unscoped(actor?)` is the explicit opt-out (admin jobs, migrations). It still obeys RLS for the connection's role.
 - `repo.scoped` on a table with no tenant option throws `ScopeError`, and so does an empty tenant id.
 - `repo.withActor(actor)` stamps an actor on a repository that has no tenant.
