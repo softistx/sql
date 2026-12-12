@@ -13,7 +13,7 @@ export {
 	type GenerateOptions,
 	type GenerateResult,
 	generateMigration,
-	loadTables,
+	loadSchema,
 	readSnapshot,
 	SNAPSHOT_FILE,
 } from './generate';

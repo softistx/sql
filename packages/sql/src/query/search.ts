@@ -1,15 +1,13 @@
 import { z } from 'zod';
 import type { ColRef } from '../schema';
 import { UNACCENT_FUNCTION } from '../schema/search';
-import type { ParamCtx } from './context';
+import { type ParamCtx, qualified } from './context';
 import { Computed } from './expr';
 
 function tsquery(column: ColRef, text: string, ctx: ParamCtx): string {
 	const config = column.search;
 	if (config === undefined)
-		throw new Error(
-			`${column.dbTable}.${column.dbName} is not a searchVector() column.`,
-		);
+		throw new Error(`Column "${column.key}" is not a searchVector() column.`);
 	const param = `${ctx.push(text)}::text`;
 	const body = config.unaccent ? `${UNACCENT_FUNCTION}(${param})` : param;
 	return `websearch_to_tsquery('${config.language}'::regconfig, ${body})`;
@@ -22,7 +20,7 @@ function tsquery(column: ColRef, text: string, ctx: ParamCtx): string {
  */
 export function matches(column: ColRef, text: string): Computed<boolean> {
 	return new Computed(
-		(ctx) => `${column.qualified} @@ ${tsquery(column, text, ctx)}`,
+		(ctx) => `${qualified(column, ctx)} @@ ${tsquery(column, text, ctx)}`,
 		() => z.boolean(),
 	);
 }
@@ -31,7 +29,7 @@ export function matches(column: ColRef, text: string): Computed<boolean> {
 export function rank(column: ColRef, text: string): Computed<number> {
 	return new Computed(
 		(ctx) =>
-			`ts_rank(${column.qualified}, ${tsquery(column, text, ctx)})::float8`,
+			`ts_rank(${qualified(column, ctx)}, ${tsquery(column, text, ctx)})::float8`,
 		() => z.number(),
 	);
 }

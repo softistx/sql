@@ -1,5 +1,7 @@
 # Repositories
 
+> The guides are being rewritten for the db-first API (`db.select`, `db.find`, tables named by their schema export; #13). Where an example here still shows `.run(executor)`, a table name argument or `relational`, read the README.
+
 `repository(db, table)` wraps a table with the writes and reads most services repeat: a tenant scope enforced twice (row level security and a predicate in code), soft delete with cascade, actor stamps, an optimistic version and cursor pagination.
 
 ```ts

@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path';
 import { SQL } from 'bun';
 import { makeTx, run } from '../connection/transaction';
 import type { Tx } from '../connection/types';
+import { nameTables } from '../schema';
 
 /** The advisory lock key every runner of this package takes. */
 export const MIGRATION_LOCK_KEY = 7_283_410_956;
@@ -153,7 +154,7 @@ async function apply(
 					const mod = (await import(file.path)) as MigrationModule;
 					if (typeof mod.up !== 'function')
 						throw new Error(`${file.path} does not export up(tx).`);
-					await mod.up(makeTx(raw));
+					await mod.up(makeTx(raw, { names: nameTables({}) }));
 				}
 				await run(
 					raw,

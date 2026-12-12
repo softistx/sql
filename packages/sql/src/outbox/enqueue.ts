@@ -1,5 +1,6 @@
-import type { Executor } from '../connection';
-import { DEFAULT_CHANNEL } from './table';
+import type { Operations } from '../connection';
+import { quote } from '../query/context';
+import { DEFAULT_CHANNEL, outbox } from './table';
 
 export interface OutboxMessage {
 	/** Where the relay forwards it: a queue name for the Redis adapter. */
@@ -18,16 +19,17 @@ export interface EnqueueOptions {
 /**
  * Writes a message in the caller's transaction and sends `pg_notify`, which
  * PostgreSQL delivers only when that transaction commits (and never on a
- * rollback). Returns the row id, which is the idempotency key downstream.
+ * rollback). The outbox table must be exported from the db's schema module. Returns the row id, which is the idempotency key downstream.
  */
 export async function enqueue(
-	tx: Executor,
+	tx: Pick<Operations, 'names' | 'query'>,
 	message: OutboxMessage,
 	options: EnqueueOptions = {},
 ): Promise<string> {
 	const channel = options.channel ?? DEFAULT_CHANNEL;
+	const name = quote(tx.names.nameOf(outbox));
 	const rows = await tx.query<{ id: string }>(
-		'insert into outbox (id, topic, key, payload) values ($1, $2, $3, $4::jsonb) returning id',
+		`insert into ${name} (id, topic, key, payload) values ($1, $2, $3, $4::jsonb) returning id`,
 		[
 			Bun.randomUUIDv7(),
 			message.topic,

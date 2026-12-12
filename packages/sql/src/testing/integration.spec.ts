@@ -2,26 +2,22 @@ import { describe, expect, test } from 'bun:test';
 import { z } from 'zod';
 import {
 	bigint,
-	deleteFrom,
 	enumeration,
 	eq,
-	insert,
 	insertSchema,
 	integer,
 	jsonb,
 	numeric,
 	RowValidationError,
-	select,
 	selectSchema,
 	table,
 	text,
 	timestamptz,
-	update,
 	uuidPrimaryKey,
 } from '../index';
 import { createTestDatabases } from './harness';
 
-const accounts = table('itAccounts', {
+const accounts = table({
 	id: uuidPrimaryKey(),
 	name: text().notNull(),
 	status: enumeration(['open', 'closed'] as const)
@@ -34,7 +30,7 @@ const accounts = table('itAccounts', {
 	openedAt: timestamptz(),
 });
 
-const dbs = await createTestDatabases({ schema: [accounts] });
+const dbs = await createTestDatabases({ schema: { itAccounts: accounts } });
 
 describe.skipIf(!dbs.available)('decoding against the derived Zod', () => {
 	const t = dbs.useTestDb();
@@ -42,31 +38,28 @@ describe.skipIf(!dbs.available)('decoding against the derived Zod', () => {
 	test('bigint and numeric come back as the schema says', async () => {
 		const big = 9_007_199_254_740_993n; // 2^53 + 1: a number would lose it
 		const row = (
-			await insert(accounts)
+			await t.db
+				.insert(accounts)
 				.values({
 					name: 'a',
 					balance: '12345678901234567890.123456',
 					views: big,
 				})
 				.returning()
-				.run(t.db)
 		)[0];
 		expect(row?.views).toBe(big);
 		expect(row?.balance).toBe('12345678901234567890.123456');
-		const [read] = await select().from(accounts).run(t.db);
+		const [read] = await t.db.select().from(accounts);
 		expect(read?.views).toBe(big);
 		expect(typeof read?.balance).toBe('string');
 		expect(selectSchema(accounts).safeParse(read).success).toBe(true);
-		const negative = await insert(accounts)
+		const negative = await t.db
+			.insert(accounts)
 			.values({ name: 'n', balance: '-0.5', views: -big })
-			.returning()
-			.run(t.db);
+			.returning();
 		expect(negative[0]?.views).toBe(-big);
 		expect(negative[0]?.balance).toBe('-0.5');
-		const nulls = await insert(accounts)
-			.values({ name: 'z' })
-			.returning()
-			.run(t.db);
+		const nulls = await t.db.insert(accounts).values({ name: 'z' }).returning();
 		expect(nulls[0]?.views).toBeNull();
 	});
 
@@ -84,17 +77,17 @@ describe.skipIf(!dbs.available)('decoding against the derived Zod', () => {
 		}
 	});
 
-	const rowCount = async () => (await select().from(accounts).run(t.db)).length;
+	const rowCount = async () => (await t.db.select().from(accounts)).length;
 
 	test('a mutation without returning reports affected rows', async () => {
 		const raw = await t.db.query('update it_accounts set visits = visits + 1');
 		expect((raw as { count?: number }).count).toBe(await rowCount());
-		const done = await update(accounts).set({ visits: 5 }).all().run(t.db);
+		const done = await t.db.update(accounts).set({ visits: 5 }).all();
 		expect(done.count).toBe(await rowCount());
-		const none = await update(accounts)
+		const none = await t.db
+			.update(accounts)
 			.set({ visits: 6 })
-			.where(eq(accounts.name, 'missing'))
-			.run(t.db);
+			.where(eq(accounts.name, 'missing'));
 		expect(none.count).toBe(0);
 	});
 });
@@ -104,10 +97,11 @@ describe.skipIf(!dbs.available)('query builder round trip', () => {
 
 	test('insert, select, update, delete with row validation on', async () => {
 		const id = crypto.randomUUID();
-		const inserted = await insert(accounts)
+		const inserted = await t.db
+			.insert(accounts)
 			.values({ id, name: 'one', meta: { tag: 'x' }, openedAt: new Date(0) })
 			.returning()
-			.run(t.db, { validate: true });
+			.all({ validate: true });
 		expect(inserted[0]).toMatchObject({
 			id,
 			name: 'one',
@@ -118,28 +112,28 @@ describe.skipIf(!dbs.available)('query builder round trip', () => {
 		});
 		expect(inserted[0]?.openedAt?.getTime()).toBe(0);
 
-		const found = await select()
+		const found = await t.db
+			.select()
 			.from(accounts)
 			.where(eq(accounts.id, id))
-			.run(t.db, { validate: true });
+			.all({ validate: true });
 		expect(found).toHaveLength(1);
 
-		const updated = await update(accounts)
+		const updated = await t.db
+			.update(accounts)
 			.set({ name: 'two', status: 'closed', balance: '10.50' })
 			.where(eq(accounts.id, id))
 			.returning()
-			.run(t.db, { validate: true });
+			.all({ validate: true });
 		expect(updated[0]).toMatchObject({
 			name: 'two',
 			status: 'closed',
 			balance: '10.50',
 		});
 
-		const removed = await deleteFrom(accounts)
-			.where(eq(accounts.id, id))
-			.run(t.db);
+		const removed = await t.db.delete(accounts).where(eq(accounts.id, id));
 		expect(removed.count).toBe(1);
-		expect(await select().from(accounts).run(t.db)).toHaveLength(0);
+		expect(await t.db.select().from(accounts)).toHaveLength(0);
 	});
 
 	test('validation rejects a row the database let through', async () => {
@@ -151,10 +145,10 @@ describe.skipIf(!dbs.available)('query builder round trip', () => {
 		);
 		await t.db.query("update it_accounts set status = 'weird'");
 		await expect(
-			select().from(accounts).run(t.db, { validate: true }),
+			t.db.select().from(accounts).all({ validate: true }),
 		).rejects.toBeInstanceOf(RowValidationError);
 		expect(
-			await select().from(accounts).run(t.db, { validate: false }),
+			await t.db.select().from(accounts).all({ validate: false }),
 		).toHaveLength(1);
 		expect(insertSchema(accounts).safeParse({ name: 'x' }).success).toBe(true);
 	});

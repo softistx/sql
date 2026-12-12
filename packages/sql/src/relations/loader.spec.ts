@@ -1,7 +1,9 @@
 import { describe, expect, test } from 'bun:test';
+import { makeOperations } from '../connection/operations';
 import type { Executor } from '../connection/types';
+import { nameTables } from '../schema';
+import * as fixtures from './fixtures';
 import { lines, orders } from './fixtures';
-import { createLoader } from './loader';
 
 const UUID = '018f0000-0000-7000-8000-00000000000';
 
@@ -15,7 +17,11 @@ function recorder(
 			return rows(text, params) as unknown as T[];
 		},
 	};
-	return { calls, executor };
+	const names = nameTables(fixtures);
+	const db = makeOperations<typeof fixtures>({ executor, names }, names, () => {
+		throw new Error('no repository');
+	});
+	return { calls, db };
 }
 
 const line = (id: string, orderId: string) => ({
@@ -25,14 +31,14 @@ const line = (id: string, orderId: string) => ({
 	quantity: 1,
 });
 
-describe('createLoader', () => {
+describe('db.loader', () => {
 	test('lookups of one tick share one IN statement and duplicates collapse', async () => {
-		const { executor, calls } = recorder(() => [
+		const { db, calls } = recorder(() => [
 			line('1', '1'),
 			line('2', '1'),
 			line('3', '2'),
 		]);
-		const loader = createLoader(executor, lines, lines.orderId);
+		const loader = db.loader(lines, lines.orderId);
 		const [a, b, a2, none] = await Promise.all([
 			loader.loadAll(`${UUID}1`),
 			loader.loadAll(`${UUID}2`),
@@ -49,8 +55,8 @@ describe('createLoader', () => {
 	});
 
 	test('load returns the first row or undefined; a later tick is a new batch; results are cached', async () => {
-		const { executor, calls } = recorder(() => [line('1', '1')]);
-		const loader = createLoader(executor, lines, lines.id);
+		const { db, calls } = recorder(() => [line('1', '1')]);
+		const loader = db.loader(lines, lines.id);
 		expect((await loader.load(`${UUID}1`))?.quantity).toBe(1);
 		await loader.load(`${UUID}1`);
 		expect(calls).toHaveLength(1);
@@ -61,8 +67,8 @@ describe('createLoader', () => {
 
 	test('the tenant scope is in the statement and the cache key', async () => {
 		let tenant = 'a';
-		const { executor, calls } = recorder(() => []);
-		const loader = createLoader(executor, orders, orders.customerId, {
+		const { db, calls } = recorder(() => []);
+		const loader = db.loader(orders, orders.customerId, {
 			scope: { column: orders.number, value: () => tenant },
 		});
 		await loader.loadAll(`${UUID}1`);
@@ -76,8 +82,8 @@ describe('createLoader', () => {
 
 	test('different scopes in one tick are separate statements', async () => {
 		let tenant = 'a';
-		const { executor, calls } = recorder(() => []);
-		const loader = createLoader(executor, orders, orders.customerId, {
+		const { db, calls } = recorder(() => []);
+		const loader = db.loader(orders, orders.customerId, {
 			scope: { column: orders.number, value: () => tenant },
 		});
 		const first = loader.loadAll(`${UUID}1`);
@@ -89,11 +95,11 @@ describe('createLoader', () => {
 
 	test('a failing statement rejects every waiting lookup and is not cached', async () => {
 		let fail = true;
-		const { executor } = recorder(() => {
+		const { db } = recorder(() => {
 			if (fail) throw new Error('boom');
 			return [];
 		});
-		const loader = createLoader(executor, lines, lines.id);
+		const loader = db.loader(lines, lines.id);
 		await expect(loader.load(`${UUID}1`)).rejects.toThrow('boom');
 		fail = false;
 		expect(await loader.load(`${UUID}1`)).toBeUndefined();

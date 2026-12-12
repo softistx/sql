@@ -1,5 +1,7 @@
 # Transactional outbox
 
+> The guides are being rewritten for the db-first API (`db.select`, `db.find`, tables named by their schema export; #13). Where an example here still shows `.run(executor)`, a table name argument or `relational`, read the README.
+
 `@softistx/sql/outbox` writes a message in the same transaction as the change it announces, then a relay forwards it. Nothing is sent for a rolled-back change, and nothing is lost for a committed one: delivery is at least once, so the receiver deduplicates on the row id.
 
 ```ts

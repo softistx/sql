@@ -11,12 +11,12 @@ import {
 } from '../schema';
 
 /**
- * The outbox table. Put it in the schema (or `createTestDatabases({ schema })`)
- * so migrations create it. A row is written in the same transaction as the
+ * The outbox table. Re-export it from the schema module
+ * (`export { outbox } from '@softistx/sql/outbox'`): its key names it, and
+ * migrations create it. A row is written in the same transaction as the
  * change it announces; the relay forwards it afterwards.
  */
 export const outbox = table(
-	'outbox',
 	{
 		id: uuidPrimaryKey(),
 		topic: text().notNull(),

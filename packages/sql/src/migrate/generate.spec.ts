@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { integer, table, text } from '../schema';
 import { orders, organizations } from '../schema/fixtures';
-import { checkMigrations, generateMigration, loadTables } from './generate';
+import { checkMigrations, generateMigration, loadSchema } from './generate';
 import { listMigrations } from './runner';
 
 const dirs: string[] = [];
@@ -18,10 +18,10 @@ afterAll(() => Promise.all(dirs.map((d) => rm(d, { recursive: true }))));
 describe('generate and check', () => {
 	test('writes a dated file and the snapshot, then reports no drift', async () => {
 		const out = await tmp();
-		const tables = [orders, organizations];
-		expect((await checkMigrations({ tables, out })).drift).toBe(true);
+		const schema = { orders, organizations };
+		expect((await checkMigrations({ schema, out })).drift).toBe(true);
 		const r = await generateMigration({
-			tables,
+			schema,
 			out,
 			name: 'Initial Schema',
 			now: new Date('2026-12-11T15:04:05.678Z'),
@@ -32,24 +32,24 @@ describe('generate and check', () => {
 			'snapshot.json',
 		]);
 		expect(await readFile(r.file as string, 'utf8')).toContain('create table');
-		expect((await checkMigrations({ tables, out })).drift).toBe(false);
-		const again = await generateMigration({ tables, out });
+		expect((await checkMigrations({ schema, out })).drift).toBe(false);
+		const again = await generateMigration({ schema, out });
 		expect(again.file).toBeUndefined();
 		expect(await listMigrations(out)).toHaveLength(1);
 	});
 
 	test('a schema change becomes drift, then a second file', async () => {
 		const out = await tmp();
-		const v1 = [table('notes', { body: text() })];
+		const v1 = { notes: table({ body: text() }) };
 		await generateMigration({
-			tables: v1,
+			schema: v1,
 			out,
 			now: new Date('2026-01-01T00:00:00Z'),
 		});
-		const v2 = [table('notes', { body: text(), n: integer() })];
-		expect((await checkMigrations({ tables: v2, out })).drift).toBe(true);
+		const v2 = { notes: table({ body: text(), n: integer() }) };
+		expect((await checkMigrations({ schema: v2, out })).drift).toBe(true);
 		const r = await generateMigration({
-			tables: v2,
+			schema: v2,
 			out,
 			name: 'add n',
 			now: new Date('2026-01-02T00:00:00Z'),
@@ -59,10 +59,10 @@ describe('generate and check', () => {
 		);
 	});
 
-	test('loads the tables a module exports', async () => {
-		const tables = await loadTables(
+	test('loads the schema a module exports', async () => {
+		const schema = await loadSchema(
 			join(import.meta.dir, '../schema/fixtures.ts'),
 		);
-		expect(tables.length).toBe(2);
+		expect(Object.keys(schema)).toContain('organizations');
 	});
 });

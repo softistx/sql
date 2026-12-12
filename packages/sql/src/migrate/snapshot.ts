@@ -1,4 +1,11 @@
-import { type AnyTable, type ColRef, metaOf } from '../schema';
+import {
+	type AnyTable,
+	type ColRef,
+	metaOf,
+	nameTables,
+	type SchemaNames,
+	type SchemaObject,
+} from '../schema';
 import type { AnyColumn } from '../schema/column';
 import {
 	normalizeSearch,
@@ -121,9 +128,9 @@ function searchExpression(
 	return parts.join(' || ');
 }
 
-function snapshotTable(t: AnyTable): TableSnapshot {
+function snapshotTable(t: AnyTable, schema: SchemaNames): TableSnapshot {
 	const meta = metaOf(t);
-	const name = meta.dbName;
+	const name = schema.nameOf(t);
 	const names = new Map<string, string>();
 	const columns: ColumnSnapshot[] = [];
 	const primaryKey: string[] = [];
@@ -169,7 +176,7 @@ function snapshotTable(t: AnyTable): TableSnapshot {
 			foreignKeys.push({
 				name: `${name}_${colName}_fkey`,
 				columns: [colName],
-				refTable: target.dbTable,
+				refTable: schema.nameOf(target.table),
 				refColumns: [target.dbName],
 				onDelete: ref.options.onDelete ?? 'no action',
 				onUpdate: ref.options.onUpdate ?? 'no action',
@@ -217,9 +224,13 @@ function snapshotTable(t: AnyTable): TableSnapshot {
 	};
 }
 
-/** Describes the given tables. Tables are sorted by name; the output is deterministic. */
-export function snapshotOf(tables: readonly AnyTable[]): Snapshot {
-	const described = tables.map(snapshotTable);
+/**
+ * Describes the tables of a schema object (usually `import * as schema`),
+ * named as `createDb` names them. Tables are sorted by name; the output is deterministic.
+ */
+export function snapshotOf(schema: SchemaObject): Snapshot {
+	const names = nameTables(schema);
+	const described = names.entries().map((e) => snapshotTable(e.table, names));
 	described.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 	const needsUnaccent = described.some((t) =>
 		t.columns.some((c) => c.generated?.includes(`${UNACCENT_FUNCTION}(`)),

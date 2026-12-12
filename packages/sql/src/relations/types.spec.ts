@@ -1,13 +1,8 @@
 import { describe, expectTypeOf, test } from 'bun:test';
+import { recorder } from '../query/recorder';
 import type { Row } from '../schema';
-import { relational } from './find';
-import {
-	type customers,
-	lines,
-	orders,
-	type products,
-	registry,
-} from './fixtures';
+import * as fixtures from './fixtures';
+import { type customers, lines, orders, type products } from './fixtures';
 
 type HasAny<T, D extends readonly 1[] = []> = 0 extends 1 & T
 	? true
@@ -23,11 +18,11 @@ type HasAny<T, D extends readonly 1[] = []> = 0 extends 1 & T
 						: false
 					: false;
 
-const r = relational({ query: async () => [] }, registry);
+const { db } = recorder(fixtures);
 
 describe('relations types (checked by bun check)', () => {
 	test('exact nested result: arrays for many, | null for a nullable FK', () => {
-		const q = r.query(orders, {
+		const q = db.find(orders, {
 			with: {
 				customer: true,
 				lines: { with: { product: { with: { parent: true, tags: true } } } },
@@ -51,13 +46,13 @@ describe('relations types (checked by bun check)', () => {
 	});
 
 	test('unrequested relations are absent; no with is the plain row', () => {
-		const plain = r.query(orders);
+		const plain = db.find(orders);
 		expectTypeOf(plain.resultType).toEqualTypeOf<Row<typeof orders>>();
-		const q = r.query(orders, { with: { customer: true } });
+		const q = db.find(orders, { with: { customer: true } });
 		expectTypeOf<
 			'lines' extends keyof typeof q.resultType ? true : false
 		>().toEqualTypeOf<false>();
-		const q2 = r.query(lines, { with: { order: true } });
+		const q2 = db.find(lines, { with: { order: true } });
 		expectTypeOf<
 			'product' extends keyof typeof q2.resultType ? true : false
 		>().toEqualTypeOf<false>();
@@ -65,23 +60,23 @@ describe('relations types (checked by bun check)', () => {
 
 	test('unknown relation names are rejected at every depth', () => {
 		// @ts-expect-error not a relation of orders
-		r.query(orders, { with: { nope: true } });
+		db.find(orders, { with: { nope: true } });
 		// @ts-expect-error not a relation of lines
-		r.query(orders, { with: { lines: { with: { nope: true } } } });
-		r.query(orders, {
+		db.find(orders, { with: { lines: { with: { nope: true } } } });
+		db.find(orders, {
 			// @ts-expect-error not a relation of products, three levels down
 			with: { lines: { with: { product: { with: { nope: true } } } } },
 		});
 		// @ts-expect-error orderBy takes columns of the target
-		r.query(orders, { with: { lines: { orderBy: { nope: 'asc' } } } });
+		db.find(orders, { with: { lines: { orderBy: { nope: 'asc' } } } });
 	});
 
 	test('where callbacks see the target table; relation options are typed', () => {
-		r.query(orders, {
+		db.find(orders, {
 			with: { lines: { where: (l) => eqQty(l.quantity), limit: 2 } },
 		});
 		// @ts-expect-error a to-one relation takes no limit
-		r.query(orders, { with: { customer: { limit: 1 } } });
+		db.find(orders, { with: { customer: { limit: 1 } } });
 	});
 });
 

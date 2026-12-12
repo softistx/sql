@@ -10,7 +10,7 @@ import {
 	redisQueuePort,
 } from './index';
 
-const dbs = await createTestDatabases({ schema: [outbox] });
+const dbs = await createTestDatabases({ schema: { outbox } });
 
 let channelCounter = 0;
 const uniqueChannel = () => `ob_ch_${Date.now()}_${++channelCounter}`;

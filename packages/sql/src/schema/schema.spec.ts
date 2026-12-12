@@ -3,9 +3,13 @@ import { orders, organizations } from './fixtures';
 import {
 	insertSchema,
 	metaOf,
+	nameTables,
 	selectSchema,
+	table,
+	text,
 	toSnakeCase,
 	updateSchema,
+	uuidPrimaryKey,
 	uuidv7,
 } from './index';
 
@@ -14,14 +18,6 @@ describe('naming', () => {
 		expect(toSnakeCase('organizationId')).toBe('organization_id');
 		expect(toSnakeCase('userID')).toBe('user_id');
 		expect(toSnakeCase('id')).toBe('id');
-	});
-
-	test('tables and columns carry database names, overridable', () => {
-		expect(metaOf(orders).dbName).toBe('order_headers');
-		expect(orders.organizationId.qualified).toBe(
-			'"order_headers"."organization_id"',
-		);
-		expect(orders.deletedAt.qualified).toBe('"order_headers"."removed_at"');
 	});
 
 	test('table keys hold columns only', () => {
@@ -114,5 +110,48 @@ describe('derived Zod', () => {
 		expect(schema.safeParse({ ...base, meta: { source: 1 } }).success).toBe(
 			false,
 		);
+	});
+});
+
+describe('table naming from the schema', () => {
+	const accounts = table({ id: uuidPrimaryKey(), label: text().notNull() });
+	const people = table({ id: uuidPrimaryKey(), name: text().notNull() });
+
+	test('a key becomes the snake_case name; the name option wins', () => {
+		const names = nameTables({
+			accounts,
+			userProfiles: people,
+			orders,
+			organizations,
+			ignored: 42,
+		});
+		expect(names.nameOf(accounts)).toBe('accounts');
+		expect(names.nameOf(people)).toBe('user_profiles');
+		expect(names.nameOf(orders)).toBe('order_headers');
+		expect(names.keyOf(orders)).toBe('orders');
+	});
+
+	test('a table under two keys is refused', () => {
+		expect(() => nameTables({ accounts, others: accounts })).toThrow(
+			/exported under two names/,
+		);
+	});
+
+	test('two tables with one name are refused', () => {
+		const twin = table({ id: uuidPrimaryKey() }, { name: 'accounts' });
+		expect(() => nameTables({ accounts, twin })).toThrow(/accounts/);
+	});
+
+	test('a table outside the schema fails to resolve, naming its columns', () => {
+		const names = nameTables({ accounts });
+		expect(() => names.nameOf(people)).toThrow(
+			"Table (id, name) is not in this db's schema: export it from the schema module",
+		);
+	});
+
+	test('tables are never mutated by naming', () => {
+		const before = Object.keys(accounts);
+		nameTables({ accounts });
+		expect(Object.keys(accounts)).toEqual(before);
 	});
 });

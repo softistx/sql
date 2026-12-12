@@ -17,12 +17,13 @@ export type ColumnMap = Readonly<Record<string, AnyColumn>>;
 export const tableMeta: unique symbol = Symbol('softistx.sql.table');
 
 export interface TableMeta<
-	N extends string = string,
 	C extends ColumnMap = ColumnMap,
 	Tn extends string = string,
 > {
-	readonly name: N;
-	readonly dbName: string;
+	/** The `name` option: forces the database name instead of the schema key's snake_case. */
+	readonly explicitName: string | undefined;
+	/** A common table expression's table: its name is `explicitName`, no schema holds it. */
+	readonly inline: boolean;
 	readonly columns: C;
 	readonly indexes: readonly IndexDefinition[];
 	/** The key of the tenant column: the table is row-level secured on it. */
@@ -35,9 +36,14 @@ export interface TableMeta<
 	readonly versioned: boolean;
 }
 
-export type ColumnRefs<N extends string, C extends ColumnMap> = {
+/**
+ * The column references of a table. Their type carries the whole column map
+ * `C`: that is the identity of a table in types (two tables declared with
+ * identical column maps share one identity).
+ */
+export type ColumnRefs<C extends ColumnMap> = {
 	readonly [K in keyof C & string]: ColRef<
-		N,
+		C,
 		K,
 		C[K]['phantom']['type'],
 		C[K]['phantom']['notNull']
@@ -46,19 +52,21 @@ export type ColumnRefs<N extends string, C extends ColumnMap> = {
 
 /** A table: its columns as references, its metadata behind `tableMeta`. */
 export type Table<
-	N extends string = string,
 	C extends ColumnMap = ColumnMap,
 	Tn extends string = string,
-> = ColumnRefs<N, C> & { readonly [tableMeta]: TableMeta<N, C, Tn> };
+> = ColumnRefs<C> & { readonly [tableMeta]: TableMeta<C, Tn> };
 
 export type AnyTable = { readonly [tableMeta]: TableMeta };
 
 export type ColumnsOf<T extends AnyTable> = T[typeof tableMeta]['columns'];
 
-export interface TableOptions<N extends string, C extends ColumnMap> {
-	/** Overrides the database table name (the default is snake_case of the name). */
-	readonly dbName?: string;
-	readonly indexes?: (columns: ColumnRefs<N, C>) => readonly IndexDefinition[];
+export interface TableOptions<C extends ColumnMap> {
+	/**
+	 * Forces the database table name. Without it the name is the snake_case of
+	 * the key the table is exported under from the schema module.
+	 */
+	readonly name?: string;
+	readonly indexes?: (columns: ColumnRefs<C>) => readonly IndexDefinition[];
 	/**
 	 * The key of a declared uuid column holding the tenant: the table gets
 	 * row-level security on it (the migration diff emits it) and repositories
@@ -122,37 +130,59 @@ function optionColumns(options: {
 	return added;
 }
 
+/**
+ * Declares a table. It has no name of its own: the schema object that exports
+ * it names it (`nameTables`), from its key or from `options.name`.
+ */
 export function table<
-	const N extends string,
 	const C extends ColumnMap,
-	const O extends TableOptions<N, C> = TableOptions<N, C>,
+	const O extends TableOptions<C> = TableOptions<C>,
 >(
-	name: N,
 	declared: C,
 	options: O = {} as O,
-): Table<N, C & OptionColumns<O>, TenantKey<O>> {
+): Table<C & OptionColumns<O>, TenantKey<O>> {
+	return build(
+		declared,
+		options as unknown as TableOptions<ColumnMap>,
+		undefined,
+	) as unknown as Table<C & OptionColumns<O>, TenantKey<O>>;
+}
+
+/** A table for a common table expression: named by its definition, held by no schema. */
+export function inlineTable(name: string, columns: ColumnMap): AnyTable {
+	return build(columns, { name }, name);
+}
+
+function build(
+	declared: ColumnMap,
+	options: TableOptions<ColumnMap>,
+	inline: string | undefined,
+): AnyTable {
+	const label = options.name ?? 'a table';
 	const added = optionColumns(options);
 	for (const key of Object.keys(added))
 		if (key in declared)
 			throw new Error(
-				`Column "${key}" of ${name} is added by a table option: remove it from the columns.`,
+				`Column "${key}" of ${label} is added by a table option: remove it from the columns.`,
 			);
 	if (options.tenant !== undefined && !(options.tenant in declared))
-		throw new Error(`Tenant column "${options.tenant}" of ${name} is missing.`);
-	const columns = { ...declared, ...added } as C & OptionColumns<O>;
-	const dbTable = options.dbName ?? toSnakeCase(name);
-	const refs: Record<string, ColRef> = {};
+		throw new Error(
+			`Tenant column "${options.tenant}" of ${label} is missing.`,
+		);
+	const columns: ColumnMap = { ...declared, ...added };
+	// The refs live on the object that becomes the table, so none is rewritten later.
+	const holder: Record<string, ColRef> = {};
+	const table = holder as unknown as AnyTable;
 	for (const [key, column] of Object.entries(columns)) {
 		const generated = column.meta.generated;
 		if (generated !== undefined)
-			normalizeSearch(generated, name, (source) => {
+			normalizeSearch(generated, label, (source) => {
 				const found = columns[source];
 				return found !== undefined && found.meta.generated === undefined;
 			});
-		refs[key] = new ColRef(
-			name,
+		holder[key] = new ColRef(
+			table,
 			key,
-			dbTable,
 			column.meta.dbName ?? toSnakeCase(key),
 			generated === undefined
 				? undefined
@@ -162,22 +192,17 @@ export function table<
 					},
 		);
 	}
-	const typedRefs = refs as ColumnRefs<N, C>;
-	const meta: TableMeta<N, C & OptionColumns<O>, TenantKey<O>> = {
-		name,
-		dbName: dbTable,
+	const meta: TableMeta = {
+		explicitName: options.name,
+		inline: inline !== undefined,
 		columns,
-		indexes: options.indexes?.(typedRefs) ?? [],
-		tenant: options.tenant as TenantKey<O> | undefined,
+		indexes: options.indexes?.(holder as ColumnRefs<ColumnMap>) ?? [],
+		tenant: options.tenant,
 		softDelete: options.softDelete === true,
 		actors: options.actors === true,
 		versioned: options.version === true,
 	};
-	return Object.assign(refs, { [tableMeta]: meta }) as unknown as Table<
-		N,
-		C & OptionColumns<O>,
-		TenantKey<O>
-	>;
+	return Object.assign(holder, { [tableMeta]: meta }) as unknown as AnyTable;
 }
 
 export const metaOf = <T extends AnyTable>(t: T): T[typeof tableMeta] =>

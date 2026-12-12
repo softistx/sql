@@ -23,7 +23,21 @@ export type RepoInsert<T extends AnyTable> = Prettify<
 	Omit<Insert<T>, TenantOf<T>> & { [K in TenantOf<T>]?: string }
 >;
 
-export type RepoUpdate<T extends AnyTable> = Update<T>;
+/** The columns a repository stamps itself: a patch never sets them. */
+export type ManagedKey<T extends AnyTable> =
+	| TenantOf<T>
+	| 'deletedAt'
+	| 'deletedBy'
+	| 'createdAt'
+	| 'createdBy'
+	| 'updatedAt'
+	| 'updatedBy'
+	| 'version';
+
+/** A patch: `Update<T>` without the primary key and the managed columns (tenant, soft delete, actors, version). */
+export type RepoUpdate<T extends AnyTable> = Prettify<
+	Omit<Update<T>, ManagedKey<T>>
+>;
 
 export interface ReadOptions<T extends AnyTable> {
 	readonly where?: Where<T> | undefined;
@@ -70,13 +84,4 @@ export interface PageInfo {
 export interface Connection<T extends AnyTable> {
 	readonly edges: readonly Edge<T>[];
 	readonly pageInfo: PageInfo;
-}
-
-export interface RepositoryOptions {
-	/**
-	 * The tables a soft delete cascades through: a table of this list with a
-	 * soft delete and a foreign key `onDelete: 'cascade'` to this one is
-	 * soft-deleted with its parent (and so on down).
-	 */
-	readonly schema?: readonly AnyTable[] | undefined;
 }

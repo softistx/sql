@@ -1,9 +1,10 @@
 import { z } from 'zod';
-import type { Executor } from '../connection/types';
 import {
 	type AnyColumn,
 	type AnyTable,
 	type ColRef,
+	type ColumnsOf,
+	describeTable,
 	type Insert,
 	metaOf,
 	type Row,
@@ -15,16 +16,18 @@ import {
 	type Compiled,
 	compile,
 	type ParamCtx,
+	qualified,
 	quote,
+	tableSql,
 } from './context';
 import { collectCtes, writeWith } from './ctes';
 import { Expr } from './expr';
-import { type RowShape, Runnable, runCount } from './run';
+import { type RowShape, Runnable, type Runtime, runCount } from './run';
 import type { Picked } from './select';
-import { type NameOf, refsOf, tableSql } from './tables';
+import { refsOf } from './tables';
 
 type ColumnsOfTable<T extends AnyTable> = Readonly<
-	Record<string, ColRef<NameOf<T>, string, unknown, boolean>>
+	Record<string, ColRef<ColumnsOf<T>, string, unknown, boolean>>
 >;
 
 /** Values for `set`: a value, or an expression such as `excluded(col)`. */
@@ -34,7 +37,8 @@ export type SetValues<T extends AnyTable> = {
 
 function columnOf(t: AnyTable, key: string): AnyColumn {
 	const column = metaOf(t).columns[key];
-	if (!column) throw new Error(`"${key}" is not a column of ${metaOf(t).name}`);
+	if (!column)
+		throw new Error(`"${key}" is not a column of ${describeTable(t)}`);
 	return column;
 }
 
@@ -53,8 +57,11 @@ function writeValue(column: AnyColumn, value: unknown, ctx: ParamCtx): string {
 	return ctx.push(value);
 }
 
-abstract class Mutation<T extends AnyTable> implements Buildable {
+abstract class Mutation<T extends AnyTable>
+	implements Buildable, PromiseLike<{ count: number }>
+{
 	protected constructor(
+		protected readonly runtime: Runtime,
 		protected readonly table: T,
 		protected readonly withs: readonly AnyTable[],
 	) {}
@@ -68,12 +75,21 @@ abstract class Mutation<T extends AnyTable> implements Buildable {
 	}
 
 	toSQL(): Compiled {
-		return compile(this);
+		return compile(this, this.runtime.names);
 	}
 
 	/** Runs the statement and reports the number of rows it affected. */
-	run(executor: Executor): Promise<{ count: number }> {
-		return runCount(this, executor);
+	count(): Promise<{ count: number }> {
+		return runCount(this, this.runtime);
+	}
+
+	/** Awaiting a mutation runs it and gives the number of rows it affected. */
+	// biome-ignore lint/suspicious/noThenProperty: builders are thenable on purpose: awaiting one runs it
+	then<A = { count: number }, B = never>(
+		onFulfilled?: ((value: { count: number }) => A | PromiseLike<A>) | null,
+		onRejected?: ((reason: unknown) => B | PromiseLike<B>) | null,
+	): Promise<A | B> {
+		return this.count().then(onFulfilled, onRejected);
 	}
 
 	/** Returns every column of the affected rows. */
@@ -85,27 +101,28 @@ abstract class Mutation<T extends AnyTable> implements Buildable {
 	returning(
 		fields?: Readonly<Record<string, ColRef>>,
 	): ReturningQuery<Record<string, unknown>> {
-		return new ReturningQuery(this, this.table, fields);
+		return new ReturningQuery(this.runtime, this, this.table, fields);
 	}
 }
 
 /** A mutation with a `returning` clause: it yields rows like a select. */
 export class ReturningQuery<R> extends Runnable<R> {
 	constructor(
+		runtime: Runtime,
 		private readonly mutation: Buildable,
 		private readonly table: AnyTable,
 		private readonly fields: Readonly<Record<string, ColRef>> | undefined,
 	) {
-		super();
+		super(runtime);
 	}
 
 	build(ctx: ParamCtx): string {
 		const list = this.fields
 			? Object.entries(this.fields).map(
-					([alias, ref]) => `${ref.qualified} as ${quote(alias)}`,
+					([alias, ref]) => `${qualified(ref, ctx)} as ${quote(alias)}`,
 				)
 			: Object.entries(refsOf(this.table)).map(
-					([key, ref]) => `${ref.qualified} as ${quote(key)}`,
+					([key, ref]) => `${qualified(ref, ctx)} as ${quote(key)}`,
 				);
 		return `${this.mutation.build(ctx)} returning ${list.join(', ')}`;
 	}
@@ -143,12 +160,13 @@ type Conflict<T extends AnyTable> =
 
 export class InsertQuery<T extends AnyTable> extends Mutation<T> {
 	constructor(
+		runtime: Runtime,
 		table: T,
 		withs: readonly AnyTable[] = [],
 		private readonly rows: readonly Record<string, unknown>[] = [],
 		private readonly conflict: Conflict<T> | undefined = undefined,
 	) {
-		super(table, withs);
+		super(runtime, table, withs);
 	}
 
 	protected get usedTables(): readonly AnyTable[] {
@@ -161,11 +179,18 @@ export class InsertQuery<T extends AnyTable> extends Mutation<T> {
 			string,
 			unknown
 		>[];
-		return new InsertQuery(this.table, this.withs, list, this.conflict);
+		return new InsertQuery(
+			this.runtime,
+			this.table,
+			this.withs,
+			list,
+			this.conflict,
+		);
 	}
 
 	with(...ctes: AnyTable[]): InsertQuery<T> {
 		return new InsertQuery(
+			this.runtime,
 			this.table,
 			[...this.withs, ...ctes],
 			this.rows,
@@ -175,7 +200,7 @@ export class InsertQuery<T extends AnyTable> extends Mutation<T> {
 
 	/** `on conflict do nothing`, optionally on a target of columns. */
 	onConflictDoNothing(target?: readonly ColRef[]): InsertQuery<T> {
-		return new InsertQuery(this.table, this.withs, this.rows, {
+		return new InsertQuery(this.runtime, this.table, this.withs, this.rows, {
 			kind: 'nothing',
 			target,
 		});
@@ -183,7 +208,7 @@ export class InsertQuery<T extends AnyTable> extends Mutation<T> {
 
 	/** An upsert: on conflict on `target`, update with `set` (use `excluded(col)` for the proposed value). */
 	onConflictDoUpdate(options: ConflictUpdate<T>): InsertQuery<T> {
-		return new InsertQuery(this.table, this.withs, this.rows, {
+		return new InsertQuery(this.runtime, this.table, this.withs, this.rows, {
 			kind: 'update',
 			...options,
 		});
@@ -213,7 +238,7 @@ export class InsertQuery<T extends AnyTable> extends Mutation<T> {
 			});
 			return `(${cells.join(', ')})`;
 		});
-		let text = `insert into ${tableSql(this.table)} (${keys.map((k) => quote(dbNameOf(this.table, k))).join(', ')}) values ${tuples.join(', ')}`;
+		let text = `insert into ${tableSql(this.table, ctx)} (${keys.map((k) => quote(dbNameOf(this.table, k))).join(', ')}) values ${tuples.join(', ')}`;
 		const conflict = this.conflict;
 		if (conflict) {
 			const target = conflict.target?.length
@@ -265,12 +290,13 @@ interface Filtered {
 
 export class UpdateQuery<T extends AnyTable> extends Mutation<T> {
 	constructor(
+		runtime: Runtime,
 		table: T,
 		withs: readonly AnyTable[] = [],
 		private readonly values: object = {},
 		private readonly filter: Filtered = { conditions: [], everyRow: false },
 	) {
-		super(table, withs);
+		super(runtime, table, withs);
 	}
 
 	protected get usedTables(): readonly AnyTable[] {
@@ -278,12 +304,18 @@ export class UpdateQuery<T extends AnyTable> extends Mutation<T> {
 	}
 
 	set(values: SetValues<T>): UpdateQuery<T> {
-		return new UpdateQuery(this.table, this.withs, values, this.filter);
+		return new UpdateQuery(
+			this.runtime,
+			this.table,
+			this.withs,
+			values,
+			this.filter,
+		);
 	}
 
 	/** Several calls are joined with `and`. */
 	where(condition: Expr): UpdateQuery<T> {
-		return new UpdateQuery(this.table, this.withs, this.values, {
+		return new UpdateQuery(this.runtime, this.table, this.withs, this.values, {
 			...this.filter,
 			conditions: [...this.filter.conditions, condition],
 		});
@@ -291,7 +323,7 @@ export class UpdateQuery<T extends AnyTable> extends Mutation<T> {
 
 	/** Confirms the update targets every row. */
 	all(): UpdateQuery<T> {
-		return new UpdateQuery(this.table, this.withs, this.values, {
+		return new UpdateQuery(this.runtime, this.table, this.withs, this.values, {
 			...this.filter,
 			everyRow: true,
 		});
@@ -299,6 +331,7 @@ export class UpdateQuery<T extends AnyTable> extends Mutation<T> {
 
 	with(...ctes: AnyTable[]): UpdateQuery<T> {
 		return new UpdateQuery(
+			this.runtime,
 			this.table,
 			[...this.withs, ...ctes],
 			this.values,
@@ -308,17 +341,18 @@ export class UpdateQuery<T extends AnyTable> extends Mutation<T> {
 
 	protected buildCore(ctx: ParamCtx): string {
 		const set = writeSet(this.table, this.values, ctx);
-		return `update ${tableSql(this.table)} set ${set}${writeWhere(this.filter.conditions, this.filter.everyRow, 'update', ctx)}`;
+		return `update ${tableSql(this.table, ctx)} set ${set}${writeWhere(this.filter.conditions, this.filter.everyRow, 'update', ctx)}`;
 	}
 }
 
 export class DeleteQuery<T extends AnyTable> extends Mutation<T> {
 	constructor(
+		runtime: Runtime,
 		table: T,
 		withs: readonly AnyTable[] = [],
 		private readonly filter: Filtered = { conditions: [], everyRow: false },
 	) {
-		super(table, withs);
+		super(runtime, table, withs);
 	}
 
 	protected get usedTables(): readonly AnyTable[] {
@@ -326,7 +360,7 @@ export class DeleteQuery<T extends AnyTable> extends Mutation<T> {
 	}
 
 	where(condition: Expr): DeleteQuery<T> {
-		return new DeleteQuery(this.table, this.withs, {
+		return new DeleteQuery(this.runtime, this.table, this.withs, {
 			...this.filter,
 			conditions: [...this.filter.conditions, condition],
 		});
@@ -334,24 +368,22 @@ export class DeleteQuery<T extends AnyTable> extends Mutation<T> {
 
 	/** Confirms the delete targets every row. */
 	all(): DeleteQuery<T> {
-		return new DeleteQuery(this.table, this.withs, {
+		return new DeleteQuery(this.runtime, this.table, this.withs, {
 			...this.filter,
 			everyRow: true,
 		});
 	}
 
 	with(...ctes: AnyTable[]): DeleteQuery<T> {
-		return new DeleteQuery(this.table, [...this.withs, ...ctes], this.filter);
+		return new DeleteQuery(
+			this.runtime,
+			this.table,
+			[...this.withs, ...ctes],
+			this.filter,
+		);
 	}
 
 	protected buildCore(ctx: ParamCtx): string {
-		return `delete from ${tableSql(this.table)}${writeWhere(this.filter.conditions, this.filter.everyRow, 'delete', ctx)}`;
+		return `delete from ${tableSql(this.table, ctx)}${writeWhere(this.filter.conditions, this.filter.everyRow, 'delete', ctx)}`;
 	}
 }
-
-export const insert = <T extends AnyTable>(table: T): InsertQuery<T> =>
-	new InsertQuery(table);
-export const update = <T extends AnyTable>(table: T): UpdateQuery<T> =>
-	new UpdateQuery(table);
-export const deleteFrom = <T extends AnyTable>(table: T): DeleteQuery<T> =>
-	new DeleteQuery(table);

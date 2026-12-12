@@ -21,7 +21,7 @@ export interface Facts {
 	ref(key: string): ColRef;
 }
 
-export function factsOf(t: AnyTable): Facts {
+export function factsOf(t: AnyTable, name: string): Facts {
 	const meta = metaOf(t);
 	const pks = Object.entries(meta.columns)
 		.filter(([, c]) => c.meta.primaryKey)
@@ -29,10 +29,10 @@ export function factsOf(t: AnyTable): Facts {
 	const [pk] = pks;
 	if (pks.length !== 1 || pk === undefined)
 		throw new Error(
-			`${meta.name}: repositories need exactly one primary key column`,
+			`${name}: repositories need exactly one primary key column`,
 		);
 	return {
-		name: meta.name,
+		name,
 		pk,
 		tenant: meta.tenant,
 		softDelete: meta.softDelete,
@@ -40,7 +40,7 @@ export function factsOf(t: AnyTable): Facts {
 		versioned: meta.versioned,
 		ref(key) {
 			const ref = (t as unknown as Record<string, ColRef | undefined>)[key];
-			if (!ref) throw new Error(`"${key}" is not a column of ${meta.name}`);
+			if (!ref) throw new Error(`"${key}" is not a column of ${name}`);
 			return ref;
 		},
 	};

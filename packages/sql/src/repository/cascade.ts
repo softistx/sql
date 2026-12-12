@@ -1,15 +1,7 @@
-import type { Executor } from '../connection/types';
-import {
-	and,
-	type Expr,
-	eq,
-	inArray,
-	isNotNull,
-	isNull,
-	update,
-} from '../query';
-import { type AnyTable, type ColRef, metaOf } from '../schema';
+import { and, type Expr, eq, inArray, isNotNull, isNull } from '../query';
+import { type AnyTable, metaOf, type SchemaNames } from '../schema';
 import { type Facts, factsOf, touch } from './facts';
+import type { RepoOps } from './repository';
 
 export interface Child {
 	readonly table: AnyTable;
@@ -18,22 +10,19 @@ export interface Child {
 	readonly fk: string;
 }
 
-/** Soft-delete tables of `schema` with a cascading foreign key to `parent`. */
-export function childrenOf(
-	parent: AnyTable,
-	schema: readonly AnyTable[],
-): Child[] {
-	const parentDb = metaOf(parent).dbName;
+/** Soft-delete tables of the db's schema with a cascading foreign key to `parent`. */
+export function childrenOf(parent: AnyTable, names: SchemaNames): Child[] {
 	const out: Child[] = [];
-	for (const table of schema) {
-		const facts = factsOf(table);
+	for (const { table, name } of names.entries()) {
+		if (!metaOf(table).softDelete) continue;
+		const facts = factsOf(table, name);
 		if (!facts.softDelete) continue;
 		for (const [key, column] of Object.entries(metaOf(table).columns)) {
 			const ref = column.meta.references;
 			if (
 				ref !== undefined &&
 				ref.options.onDelete === 'cascade' &&
-				ref.target().dbTable === parentDb
+				ref.target().table === parent
 			)
 				out.push({ table, facts, fk: key });
 		}
@@ -48,8 +37,7 @@ const chunks = <V>(list: readonly V[], size: number): V[][] => {
 };
 
 export interface CascadeContext {
-	readonly ex: Executor;
-	readonly schema: readonly AnyTable[];
+	readonly ex: RepoOps;
 	readonly actor: string | undefined;
 	readonly tenantId: string | undefined;
 	readonly at: Date;
@@ -68,7 +56,7 @@ export async function cascade(
 	restore: boolean,
 ): Promise<void> {
 	if (ids.length === 0) return;
-	for (const child of childrenOf(parent, ctx.schema)) {
+	for (const child of childrenOf(parent, ctx.ex.names)) {
 		const f = child.facts;
 		const deletedAt = f.ref('deletedAt');
 		const fk = f.ref(child.fk);
@@ -86,7 +74,8 @@ export async function cascade(
 						...(ctx.actor === undefined ? {} : { deletedBy: ctx.actor }),
 					};
 			Object.assign(set, touch(f, ctx.actor, ctx.at));
-			const rows = await update(child.table)
+			const rows = await ctx.ex
+				.update(child.table)
 				.set(set as never)
 				.where(
 					and(
@@ -96,8 +85,8 @@ export async function cascade(
 						tenant,
 					),
 				)
-				.returning({ id: pk as ColRef })
-				.run(ctx.ex);
+				.returning({ id: pk as never })
+				.all();
 			for (const row of rows) found.push((row as { id: unknown }).id);
 		}
 		// Rows already marked no longer match, so a self-referencing tree ends.

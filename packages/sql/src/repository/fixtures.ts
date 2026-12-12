@@ -1,7 +1,6 @@
 import { integer, table, text, uuid, uuidPrimaryKey } from '../schema';
 
 export const projects = table(
-	'projects',
 	{
 		id: uuidPrimaryKey(),
 		organisationId: uuid().notNull(),
@@ -12,7 +11,6 @@ export const projects = table(
 );
 
 export const tasks = table(
-	'tasks',
 	{
 		id: uuidPrimaryKey(),
 		organisationId: uuid().notNull(),
@@ -24,7 +22,7 @@ export const tasks = table(
 	{ tenant: 'organisationId', softDelete: true, actors: true, version: true },
 );
 
-export const notes = table('notes', {
+export const notes = table({
 	id: uuidPrimaryKey(),
 	body: text().notNull(),
 });

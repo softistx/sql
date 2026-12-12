@@ -1,9 +1,13 @@
-import type { Executor } from '../connection/types';
-import { type AnyTable, ColRef, metaOf, tableMeta } from '../schema';
-import { type Compiled, compile, type ParamCtx, quote } from './context';
+import { type AnyTable, ColRef, tableMeta } from '../schema';
+import {
+	type Compiled,
+	compile,
+	type ParamCtx,
+	qualified,
+	tableSql,
+} from './context';
 import { Expr } from './expr';
-import type { RunOptions } from './run';
-import { runRows } from './run';
+import { type Runtime, runRows } from './run';
 
 /** A value bound as a parameter. Plain objects are sent as JSON text. */
 export type SqlParam =
@@ -23,10 +27,10 @@ export type Interpolation = SqlParam | ColRef | AnyTable | Expr;
 const isTable = (v: object): v is AnyTable => tableMeta in v;
 
 function writeInterpolation(value: Interpolation, ctx: ParamCtx): string {
-	if (value instanceof ColRef) return value.qualified;
+	if (value instanceof ColRef) return qualified(value, ctx);
 	if (value instanceof Expr) return value.build(ctx);
 	if (typeof value === 'object' && value !== null) {
-		if (isTable(value)) return quote(metaOf(value).dbName);
+		if (isTable(value)) return tableSql(value, ctx);
 		if (
 			!(value instanceof Date) &&
 			!(value instanceof Uint8Array) &&
@@ -38,12 +42,19 @@ function writeInterpolation(value: Interpolation, ctx: ParamCtx): string {
 	return ctx.push(value);
 }
 
-/** A raw, typed statement or fragment. `Row` is declared, not checked. */
-export class SqlQuery<Row = Record<string, unknown>> extends Expr {
+/**
+ * A raw, typed statement or fragment. `Row` is declared, not checked. Made by
+ * `db.sql` or `tx.sql`, it is bound to its executor: awaiting it runs it.
+ */
+export class SqlQuery<Row = Record<string, unknown>>
+	extends Expr
+	implements PromiseLike<Row[]>
+{
 	declare readonly rowType: Row;
 	constructor(
 		private readonly strings: readonly string[],
 		private readonly values: readonly Interpolation[],
+		private readonly runtime: Runtime | undefined = undefined,
 	) {
 		super();
 	}
@@ -56,19 +67,32 @@ export class SqlQuery<Row = Record<string, unknown>> extends Expr {
 		return text;
 	}
 
+	private bound(): Runtime {
+		if (!this.runtime)
+			throw new Error(
+				'This SQL fragment is not bound to a db: write it with db.sql or tx.sql.',
+			);
+		return this.runtime;
+	}
+
 	toSQL(): Compiled {
-		return compile(this);
+		return compile(this, this.bound().names);
 	}
 
-	async run(executor: Executor, options?: RunOptions): Promise<Row[]> {
-		return (await runRows(this, {}, executor, options)) as Row[];
+	async all(): Promise<Row[]> {
+		return (await runRows(this, {}, this.bound())) as Row[];
 	}
 
-	async first(
-		executor: Executor,
-		options?: RunOptions,
-	): Promise<Row | undefined> {
-		return (await this.run(executor, options))[0];
+	async first(): Promise<Row | undefined> {
+		return (await this.all())[0];
+	}
+
+	// biome-ignore lint/suspicious/noThenProperty: builders are thenable on purpose: awaiting one runs it
+	then<A = Row[], B = never>(
+		onFulfilled?: ((value: Row[]) => A | PromiseLike<A>) | null,
+		onRejected?: ((reason: unknown) => B | PromiseLike<B>) | null,
+	): Promise<A | B> {
+		return this.all().then(onFulfilled, onRejected);
 	}
 }
 
@@ -81,18 +105,8 @@ class RawSql extends Expr {
 	}
 }
 
-function tag<Row = Record<string, unknown>>(
-	strings: TemplateStringsArray,
-	...values: Interpolation[]
-): SqlQuery<Row> {
-	return new SqlQuery<Row>(strings, values);
-}
-
-/**
- * Raw SQL typed by declaration: `sql<{ id: string }>\`select ${orders.id} from ${orders} where ${orders.total} > ${min}\``.
- * Values become parameters; columns and tables become quoted identifiers.
- */
-export const sql = Object.assign(tag, {
+/** Raw fragments that need no db: `raw`, `param` and `join`. */
+export const sqlFragments = {
 	/** Inlines trusted SQL text, never user input. */
 	raw: (text: string): Expr => new RawSql(text),
 	/** A parameter typed by the column it is compared with. */
@@ -103,4 +117,17 @@ export const sql = Object.assign(tag, {
 	/** Joins fragments with a separator (a comma by default). */
 	join: (parts: readonly Expr[], separator = ', '): Expr =>
 		new SqlQuery(['', ...parts.slice(1).map(() => separator), ''], parts),
-});
+};
+
+/**
+ * The tag of `db.sql`: `db.sql<{ id: string }>\`select ${orders.id} from ${orders} where ${orders.total} > ${min}\``.
+ * Values become parameters; columns and tables become quoted identifiers.
+ */
+export const makeSql = (runtime: Runtime) =>
+	Object.assign(
+		<Row = Record<string, unknown>>(
+			strings: TemplateStringsArray,
+			...values: Interpolation[]
+		): SqlQuery<Row> => new SqlQuery<Row>(strings, values, runtime),
+		sqlFragments,
+	);

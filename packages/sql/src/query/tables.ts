@@ -1,10 +1,6 @@
 import type { z } from 'zod';
-import { type AnyTable, type ColRef, metaOf, type tableMeta } from '../schema';
-import { quote } from './context';
+import { type AnyTable, type ColRef, metaOf } from '../schema';
 import type { Agg, Computed } from './expr';
-
-/** The TypeScript name a table was declared with. */
-export type NameOf<T extends AnyTable> = T[typeof tableMeta]['name'];
 
 /** The column references of a table, by TypeScript key. */
 export function refsOf(t: AnyTable): Record<string, ColRef> {
@@ -14,8 +10,6 @@ export function refsOf(t: AnyTable): Record<string, ColRef> {
 	}
 	return out;
 }
-
-export const tableSql = (t: AnyTable): string => quote(metaOf(t).dbName);
 
 export type Field = ColRef | Agg | Computed;
 export type Fields = Readonly<Record<string, Field>>;
@@ -28,13 +22,13 @@ export interface Source {
 
 /** The Zod schema of a column as selected from a source. */
 export function columnSchema(
-	sources: ReadonlyMap<string, Source>,
+	sources: ReadonlyMap<AnyTable, Source>,
 	ref: ColRef,
 ): z.ZodType {
-	const source = sources.get(ref.tableName);
+	const source = sources.get(ref.table);
 	const column = source ? metaOf(source.table).columns[ref.key] : undefined;
 	if (!source || !column) {
-		throw new Error(`Column ${ref.tableName}.${ref.key} is not in this query`);
+		throw new Error(`Column "${ref.key}" is not in this query`);
 	}
 	const base: z.ZodType = column.meta.notNull
 		? column.zod

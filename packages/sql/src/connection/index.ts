@@ -1,13 +1,4 @@
 export { createDb } from './db';
-export type {
-	Db,
-	DbOptions,
-	Executor,
-	IsolationLevel,
-	RetryOptions,
-	TransactionOptions,
-	Tx,
-} from './types';
 export {
 	composeInstruments,
 	type Instrument,
@@ -17,3 +8,13 @@ export {
 	slowQueryLogger,
 	type TransactionInfo,
 } from './instrument';
+export { makeOperations, type Operations } from './operations';
+export type {
+	Db,
+	DbOptions,
+	Executor,
+	IsolationLevel,
+	RetryOptions,
+	TransactionOptions,
+	Tx,
+} from './types';

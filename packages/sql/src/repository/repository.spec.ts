@@ -3,11 +3,12 @@ import { createDb, type Db } from '../connection';
 import { RowSecurityError, VersionConflictError } from '../errors';
 import { eq } from '../query';
 import { createTestDatabases } from '../testing';
+import * as fixtures from './fixtures';
 import { APP_ROLE, notes, projects, tasks } from './fixtures';
-import { InvalidCursorError, repository, ScopeError } from './index';
+import { InvalidCursorError, ScopeError } from './index';
 
 const dbs = await createTestDatabases({
-	schema: [projects, tasks, notes],
+	schema: fixtures,
 	setup: async (db) => {
 		await db.query(
 			`do $$ begin if not exists (select from pg_roles where rolname = '${APP_ROLE}') then create role ${APP_ROLE} login password '${APP_ROLE}'; end if; end $$`,
@@ -20,31 +21,31 @@ const A = '00000000-0000-4000-8000-00000000000a';
 const B = '00000000-0000-4000-8000-00000000000b';
 const C = '00000000-0000-4000-8000-00000000000c';
 const D = '00000000-0000-4000-8000-00000000000d';
-const schema = [projects, tasks];
+type AppDb = Db<typeof fixtures>;
 
-function asApp(url: string): Db {
+function asApp(url: string): AppDb {
 	const u = new URL(url);
 	u.username = APP_ROLE;
 	u.password = APP_ROLE;
-	return createDb({ url: u.toString(), max: 2 });
+	return createDb({ url: u.toString(), schema: fixtures, max: 2 });
 }
 
 describe.skipIf(!dbs.available)('repositories on PostgreSQL', () => {
 	const t = dbs.useTestDb();
-	const apps: Db[] = [];
-	const app = (): Db => {
+	const apps: AppDb[] = [];
+	const app = (): AppDb => {
 		const db = asApp(t.url);
 		apps.push(db);
 		return db;
 	};
-	const repo = (db: Db) => repository(db, projects, { schema });
-	const taskRepo = (db: Db) => repository(db, tasks, { schema });
+	const repo = (db: AppDb) => db.repository(projects);
+	const taskRepo = (db: AppDb) => db.repository(tasks);
 
 	test('a tenant table refuses unscoped access', async () => {
 		const p = repo(app());
 		expect(() => p.find()).toThrow(ScopeError);
 		expect(p.find()).rejects.toBeInstanceOf(ScopeError);
-		expect(() => repository(app(), notes).scoped(A)).toThrow(ScopeError);
+		expect(() => app().repository(notes).scoped(A)).toThrow(ScopeError);
 	});
 
 	test('scoped inserts fill tenant, actors and version; reads stay in the tenant', async () => {
@@ -103,7 +104,7 @@ describe.skipIf(!dbs.available)('repositories on PostgreSQL', () => {
 
 	test('the tenant predicate also holds without the policy (defence in depth)', async () => {
 		// the owner role bypasses nothing under FORCE, but a superuser does: only the code predicate remains
-		const su = repository(t.db, projects, { schema });
+		const su = t.db.repository(projects);
 		const a = su.scoped(A);
 		const names = (await a.find()).map((r) => r.organisationId);
 		expect(names.length).toBeGreaterThan(0);
@@ -111,7 +112,7 @@ describe.skipIf(!dbs.available)('repositories on PostgreSQL', () => {
 	});
 
 	test('unscoped() is explicit and sees what the role sees', async () => {
-		const all = await repository(t.db, projects).unscoped().find();
+		const all = await t.db.repository(projects).unscoped().find();
 		expect(new Set(all.map((r) => r.organisationId))).toEqual(new Set([A, B]));
 	});
 
@@ -136,9 +137,9 @@ describe.skipIf(!dbs.available)('repositories on PostgreSQL', () => {
 		expect(
 			await a.update(Bun.randomUUIDv7(), { name: 'x' }, { expectedVersion: 1 }),
 		).toBeUndefined();
-		await expect(a.update(row.id, { organisationId: B })).rejects.toThrow(
-			/managed/,
-		);
+		await expect(
+			a.update(row.id, { organisationId: B } as never),
+		).rejects.toThrow(/managed/);
 		expect((await a.update(row.id, { name: 'plain' }))?.version).toBe(3);
 	});
 
@@ -188,7 +189,7 @@ describe.skipIf(!dbs.available)('repositories on PostgreSQL', () => {
 	test('insertMany and a transaction share the scope', async () => {
 		const db = app();
 		const rows = await db.transaction(async (tx) => {
-			const a = repository(tx, projects).scoped(A);
+			const a = tx.repository(projects).scoped(A);
 			return a.insertMany([{ name: 'm1' }, { name: 'm2' }]);
 		});
 		expect(rows).toHaveLength(2);
@@ -271,7 +272,7 @@ describe.skipIf(!dbs.available)('repositories on PostgreSQL', () => {
 	});
 
 	test('a table without a tenant works unscoped', async () => {
-		const n = repository(app(), notes);
+		const n = app().repository(notes);
 		const row = await n.insert({ body: 'hello' });
 		expect((await n.findById(row.id))?.body).toBe('hello');
 		expect((await n.update(row.id, { body: 'bye' }))?.body).toBe('bye');

@@ -1,23 +1,13 @@
 import { describe, expectTypeOf, test } from 'bun:test';
 import type { Db, Executor, Tx } from '../connection/types';
-import {
-	avg,
-	count,
-	cte,
-	deleteFrom,
-	eq,
-	excluded,
-	gt,
-	inArray,
-	insert,
-	max,
-	select,
-	sql,
-	sum,
-	update,
-} from '../index';
+import { avg, count, cte, eq, excluded, gt, inArray, max, sum } from '../index';
 import type { Insert, Row } from '../schema';
+import * as fixtures from './fixtures';
 import { customers, orderLines, orders } from './fixtures';
+import type { InsertQuery } from './mutate';
+import { recorder } from './recorder';
+
+const { db } = recorder(fixtures);
 
 type HasAny<T, D extends readonly 1[] = []> = 0 extends 1 & T
 	? true
@@ -34,16 +24,17 @@ type HasAny<T, D extends readonly 1[] = []> = 0 extends 1 & T
 					: false;
 
 describe('query types (checked by bun check)', () => {
-	test('select all: one table is flat, joins are keyed by the TypeScript name', () => {
-		const flat = select().from(orders);
+	test('select all: one table is flat, joins are keyed by the schema key', () => {
+		const flat = db.select().from(orders);
 		expectTypeOf(flat.resultType).toEqualTypeOf<Row<typeof orders>>();
 
-		const joined = select()
+		const joined = db
+			.select()
 			.from(orders)
 			.innerJoin(orderLines, eq(orderLines.orderId, orders.id))
 			.leftJoin(customers, eq(orders.customerId, customers.id));
 		type J = typeof joined.resultType;
-		expectTypeOf<J['orderHeaders']>().toEqualTypeOf<Row<typeof orders>>();
+		expectTypeOf<J['orders']>().toEqualTypeOf<Row<typeof orders>>();
 		expectTypeOf<J['orderLines']>().toEqualTypeOf<Row<typeof orderLines>>();
 		expectTypeOf<J['customers']>().toEqualTypeOf<Row<
 			typeof customers
@@ -52,14 +43,15 @@ describe('query types (checked by bun check)', () => {
 	});
 
 	test('picked columns: left-joined ones are nullable, aggregates typed', () => {
-		const q = select({
-			id: orders.id,
-			who: customers.name,
-			n: count(),
-			total: sum(orders.total),
-			mean: avg(orders.total),
-			last: max(orders.createdAt),
-		})
+		const q = db
+			.select({
+				id: orders.id,
+				who: customers.name,
+				n: count(),
+				total: sum(orders.total),
+				mean: avg(orders.total),
+				last: max(orders.createdAt),
+			})
 			.from(orders)
 			.leftJoin(customers, eq(orders.customerId, customers.id));
 		expectTypeOf(q.resultType).toEqualTypeOf<{
@@ -72,32 +64,34 @@ describe('query types (checked by bun check)', () => {
 		}>();
 		expectTypeOf<HasAny<typeof q.resultType>>().toEqualTypeOf<false>();
 
-		const inner = select({ who: customers.name })
+		const inner = db
+			.select({ who: customers.name })
 			.from(orders)
 			.innerJoin(customers, eq(orders.customerId, customers.id));
 		expectTypeOf(inner.resultType).toEqualTypeOf<{ who: string }>();
 	});
 
 	test('conditions are typed by the column', () => {
-		select({ id: orders.id }).from(orders).where(eq(orders.status, 'paid'));
-		select({ id: orders.id })
+		db.select({ id: orders.id }).from(orders).where(eq(orders.status, 'paid'));
+		db.select({ id: orders.id })
 			.from(orders)
 			.where(inArray(orders.status, ['open']));
-		select({ id: orders.id }).from(orders).where(gt(count(), 1));
+		db.select({ id: orders.id }).from(orders).where(gt(count(), 1));
 		// @ts-expect-error not a member of the enum
 		eq(orders.status, 'shipped');
 		// @ts-expect-error a number is not a string column's value
 		eq(orders.number, 1);
 		// @ts-expect-error not a column
-		select({ x: orders.nope });
+		db.select({ x: orders.nope });
 		// @ts-expect-error not an enum member in a list
 		inArray(orders.status, ['nope']);
 	});
 
 	test('mutations: returning is typed, values follow Insert and Update', () => {
-		const inserted = insert(customers).values({ name: 'a' }).returning();
+		const inserted = db.insert(customers).values({ name: 'a' }).returning();
 		expectTypeOf(inserted.resultType).toEqualTypeOf<Row<typeof customers>>();
-		const picked = update(orders)
+		const picked = db
+			.update(orders)
 			.set({ status: 'paid' })
 			.where(eq(orders.id, 'x'))
 			.returning({ id: orders.id, status: orders.status });
@@ -105,24 +99,24 @@ describe('query types (checked by bun check)', () => {
 			id: string;
 			status: 'open' | 'paid' | 'void';
 		}>();
-		expectTypeOf(deleteFrom(orders).returning().resultType).toEqualTypeOf<
+		expectTypeOf(db.delete(orders).returning().resultType).toEqualTypeOf<
 			Row<typeof orders>
 		>();
 		expectTypeOf<
-			Parameters<ReturnType<typeof insert<typeof customers>>['values']>[0]
+			Parameters<InsertQuery<typeof customers>['values']>[0]
 		>().toMatchTypeOf<
 			Insert<typeof customers> | readonly Insert<typeof customers>[]
 		>();
 
 		// @ts-expect-error name is required
-		insert(customers).values({ email: 'a' });
+		db.insert(customers).values({ email: 'a' });
 		// @ts-expect-error bad enum member
-		update(orders).set({ status: 'shipped' });
+		db.update(orders).set({ status: 'shipped' });
 		// @ts-expect-error the primary key is not updatable
-		update(orders).set({ id: 'x' });
+		db.update(orders).set({ id: 'x' });
 		// @ts-expect-error a column of another table
-		insert(customers).values({ name: 'a' }).returning({ n: orders.number });
-		insert(customers)
+		db.insert(customers).values({ name: 'a' }).returning({ n: orders.number });
+		db.insert(customers)
 			.values({ name: 'a' })
 			.onConflictDoUpdate({
 				target: [customers.email],
@@ -133,16 +127,17 @@ describe('query types (checked by bun check)', () => {
 	test('a CTE is a table with typed columns', () => {
 		const big = cte(
 			'big',
-			select({ id: orders.id, total: orders.total, who: customers.name })
+			db
+				.select({ id: orders.id, total: orders.total, who: customers.name })
 				.from(orders)
 				.leftJoin(customers, eq(orders.customerId, customers.id)),
 		);
-		const q = select({ id: big.id, who: big.who }).from(big);
+		const q = db.select({ id: big.id, who: big.who }).from(big);
 		expectTypeOf(q.resultType).toEqualTypeOf<{
 			id: string;
 			who: string | null;
 		}>();
-		const all = select().from(big);
+		const all = db.select().from(big);
 		expectTypeOf(all.resultType).toEqualTypeOf<{
 			id: string;
 			total: string;
@@ -151,16 +146,16 @@ describe('query types (checked by bun check)', () => {
 	});
 
 	test('raw sql is typed by declaration', () => {
-		const q = sql<{
+		const q = db.sql<{
 			id: string;
 			n: number;
 		}>`select ${orders.id} as id from ${orders} where ${orders.total} > ${'5'}`;
 		expectTypeOf(q.rowType).toEqualTypeOf<{ id: string; n: number }>();
 		// @ts-expect-error a symbol cannot be a parameter
-		sql`select ${Symbol('x')}`;
-		sql`select ${sql.param(orders.total, '5')}`;
+		db.sql`select ${Symbol('x')}`;
+		db.sql`select ${db.sql.param(orders.total, '5')}`;
 		// @ts-expect-error a number is not the column's type
-		sql.param(orders.total, 5);
+		db.sql.param(orders.total, 5);
 	});
 
 	test('a database handle and a transaction are executors', () => {

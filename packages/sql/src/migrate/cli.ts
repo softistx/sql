@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import { parseArgs } from 'node:util';
 import { parseRename } from './diff';
-import { checkMigrations, generateMigration, loadTables } from './generate';
+import { checkMigrations, generateMigration, loadSchema } from './generate';
 import { migrate } from './runner';
 
 const usage = `sql <command> [options]
@@ -41,12 +41,14 @@ export async function main(argv: readonly string[]): Promise<number> {
 	};
 	if (command === 'migrate:generate') {
 		const result = await generateMigration({
-			tables: await loadTables(need(values.schema, 'schema')),
+			schema: await loadSchema(need(values.schema, 'schema')),
 			out: need(values.out, 'out'),
 			...(values.name === undefined ? {} : { name: values.name }),
 			renames: (values.rename ?? []).map(parseRename),
 			allowDestructive: values['allow-destructive'] === true,
 		});
+		for (const step of result.steps)
+			if (step.note !== undefined) console.log(`Detected: ${step.note}.`);
 		console.log(
 			result.file === undefined
 				? 'No changes: the schema matches the snapshot.'
@@ -56,7 +58,7 @@ export async function main(argv: readonly string[]): Promise<number> {
 	}
 	if (command === 'migrate:check') {
 		const result = await checkMigrations({
-			tables: await loadTables(need(values.schema, 'schema')),
+			schema: await loadSchema(need(values.schema, 'schema')),
 			out: need(values.out, 'out'),
 		});
 		if (!result.drift) {

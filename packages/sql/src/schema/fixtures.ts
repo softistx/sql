@@ -17,14 +17,13 @@ import {
 	uuidPrimaryKey,
 } from './index';
 
-export const organizations = table('organizations', {
+export const organizations = table({
 	id: uuidPrimaryKey(),
 	name: text().notNull(),
 	legalName: text(),
 });
 
 export const orders = table(
-	'orderHeaders',
 	{
 		id: uuidPrimaryKey(),
 		organizationId: uuid()
@@ -43,6 +42,7 @@ export const orders = table(
 		deletedAt: timestamptz().name('removed_at'),
 	},
 	{
+		name: 'order_headers',
 		indexes: (c) => [
 			unique(c.organizationId, c.number),
 			index(c.createdAt).filter(sqlExpr('deleted_at is null')),

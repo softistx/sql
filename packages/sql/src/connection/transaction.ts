@@ -1,9 +1,12 @@
 import { isRetryable, mapError } from '../errors';
+import type { SchemaShape } from '../query/identity';
+import type { SchemaNames } from '../schema';
 import {
 	type Instrument,
 	instrumentedQuery,
 	instrumentedTransaction,
 } from './instrument';
+import { makeOperations } from './operations';
 import type { IsolationLevel, RetryOptions, Tx } from './types';
 
 /** The part of a Bun.SQL (or transaction) handle this package uses. */
@@ -23,17 +26,31 @@ export async function run<T>(
 	}
 }
 
-export function makeTx(
+/** What every transaction of one db shares. */
+export interface TxContext {
+	readonly names: SchemaNames;
+	readonly instrument?: Instrument | undefined;
+	readonly validate?: boolean | undefined;
+}
+
+export function makeTx<S extends SchemaShape>(
 	handle: RawHandle,
+	context: TxContext,
 	depth = 0,
-	instrument?: Instrument,
-): Tx {
+): Tx<S> {
 	let savepoints = 0;
-	return {
-		query: (text, params = []) =>
+	const { names, instrument, validate } = context;
+	const executor = {
+		query: <T = Record<string, unknown>>(
+			text: string,
+			params: readonly unknown[] = [],
+		) =>
 			instrumentedQuery(instrument, { text, params, inTransaction: true }, () =>
-				run(handle, text, params),
+				run<T>(handle, text, params),
 			),
+	};
+	const tx: Tx<S> = {
+		...makeOperations<S>({ executor, names, validate }, names, () => tx),
 		async setLocal(name, value) {
 			await run(handle, 'select set_config($1, $2, true)', [
 				name,
@@ -48,7 +65,7 @@ export function makeTx(
 				async () => {
 					await run(handle, `savepoint ${name}`);
 					try {
-						const result = await fn(makeTx(handle, depth + 1, instrument));
+						const result = await fn(makeTx<S>(handle, context, depth + 1));
 						await run(handle, `release savepoint ${name}`);
 						return result;
 					} catch (error) {
@@ -61,7 +78,11 @@ export function makeTx(
 			);
 		},
 	};
+	return tx;
 }
+
+/** The setting the tenant policies read (see `TENANT_SETTING` in the migrate subpath). */
+export const TENANT_SETTING = 'app.tenant';
 
 export async function setIsolation(
 	handle: RawHandle,

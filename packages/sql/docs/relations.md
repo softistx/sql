@@ -1,5 +1,7 @@
 # Relations
 
+> The guides are being rewritten for the db-first API (`db.select`, `db.find`, tables named by their schema export; #13). Where an example here still shows `.run(executor)`, a table name argument or `relational`, read the README.
+
 Relations are declared beside the schema and read in one statement: `find` returns a typed tree built with correlated subqueries and `jsonb_agg`, never one query per level.
 
 ```ts
