@@ -162,6 +162,55 @@ function unaccentSteps(): Step[] {
 	];
 }
 
+/** `<old>_rest` becomes `<new>_rest`; a name that does not start with the table's is the author's own. */
+const rederive = (name: string, from: string, to: string): string =>
+	name.startsWith(`${from}_`) ? `${to}${name.slice(from.length)}` : name;
+
+/**
+ * After `alter table from rename to to`, renames what is named after the table
+ * (primary key, uniques, checks, foreign keys, indexes, the tenant policy), so a
+ * later diff addresses objects that exist. Returns the table under its new name.
+ */
+function renameDerived(
+	t: TableSnapshot,
+	from: string,
+	to: string,
+	steps: Step[],
+): TableSnapshot {
+	const onTable = (oldName: string, newName: string) => {
+		if (oldName !== newName)
+			steps.push({
+				sql: `alter table ${q(to)} rename constraint ${q(oldName)} to ${q(newName)}`,
+				destructive: false,
+			});
+	};
+	if (t.primaryKey.length > 0) onTable(`${from}_pkey`, `${to}_pkey`);
+	const renamed = <T extends { readonly name: string }>(
+		items: readonly T[],
+		constraint: boolean,
+	): T[] =>
+		items.map((x) => {
+			const name = rederive(x.name, from, to);
+			if (constraint) onTable(x.name, name);
+			else if (name !== x.name)
+				steps.push({
+					sql: `alter index ${q(x.name)} rename to ${q(name)}`,
+					destructive: false,
+				});
+			return { ...x, name };
+		});
+	const uniques = renamed(t.uniques, true);
+	const checks = renamed(t.checks, true);
+	const foreignKeys = renamed(t.foreignKeys, true);
+	const indexes = renamed(t.indexes, false);
+	if (t.rowSecurity !== undefined)
+		steps.push({
+			sql: `alter policy ${q(policyName(from))} on ${q(to)} rename to ${q(policyName(to))}`,
+			destructive: false,
+		});
+	return { ...t, name: to, uniques, checks, foreignKeys, indexes };
+}
+
 function applyRenames(
 	prev: Snapshot,
 	renames: readonly Rename[],
@@ -182,13 +231,16 @@ function applyRenames(
 					}
 				: {}),
 		});
-		tables = tables.map((t) => ({
-			...t,
-			name: t.name === r.from ? r.to : t.name,
-			foreignKeys: t.foreignKeys.map((fk) =>
-				fk.refTable === r.from ? { ...fk, refTable: r.to } : fk,
-			),
-		}));
+		tables = tables.map((t) => {
+			const moved =
+				t.name === r.from ? renameDerived(t, r.from, r.to, steps) : t;
+			return {
+				...moved,
+				foreignKeys: moved.foreignKeys.map((fk) =>
+					fk.refTable === r.from ? { ...fk, refTable: r.to } : fk,
+				),
+			};
+		});
 	}
 	for (const r of renames.filter((x) => x.table !== undefined)) {
 		const table = tables.find((t) => t.name === r.table);
@@ -331,7 +383,8 @@ function indexChanges(
 /**
  * Orders the DDL that turns `prev` into `next`: renames, tables, constraint and
  * index drops, column changes, then additions and foreign keys, and last the
- * destructive steps. Nothing is guessed to be a rename.
+ * destructive steps. A table rename is only inferred when one dropped and one
+ * created table have the same columns; it is marked for review.
  */
 export function diffSnapshots(
 	prev: Snapshot,
@@ -534,7 +587,7 @@ export function renderSteps(
 		.map((s) => {
 			const body = `${s.sql};`;
 			if (s.note !== undefined && !s.destructive)
-				return `-- ${s.note}\n${body}`;
+				return `-- REVIEW: detected rename, ${s.note}\n${body}`;
 			if (s.destructive && !allowDestructive)
 				return `-- REVIEW: ${s.review ?? 'destructive step'}. Uncomment to apply.\n${body
 					.split('\n')

@@ -44,6 +44,17 @@ const sha256 = (text: string): string =>
 /** The migration files of a directory, in timestamp order. */
 export async function listMigrations(dir: string): Promise<MigrationFile[]> {
 	const names = (await readdir(dir)).filter((n) => FILE.test(n)).sort();
+	const seen = new Map<string, string>();
+	for (const file of names) {
+		const id = FILE.exec(file)?.[1] ?? '';
+		const other = seen.get(id);
+		if (other !== undefined)
+			throw new MigrationError(
+				'duplicate-id',
+				`Migrations ${other} and ${file} share the id ${id}: give one a new timestamp.`,
+			);
+		seen.set(id, file);
+	}
 	return Promise.all(
 		names.map(async (file) => {
 			const [, id = '', name = '', kind = 'sql'] = FILE.exec(file) ?? [];
@@ -158,6 +169,7 @@ async function apply(
 			throw new MigrationError(
 				'migration-failed',
 				`Migration ${file.id}_${file.name} failed and was rolled back: ${(error as Error).message}`,
+				error,
 			);
 		}
 		const durationMs = Math.round(performance.now() - started);

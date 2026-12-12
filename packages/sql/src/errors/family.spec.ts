@@ -25,6 +25,7 @@ describe('one error family', () => {
 		[new MigrationError('checksum-mismatch', 'x'), 'checksum-mismatch'],
 		[new MigrationError('missing-file', 'x'), 'missing-file'],
 		[new MigrationError('out-of-order', 'x'), 'out-of-order'],
+		[new MigrationError('duplicate-id', 'x'), 'duplicate-id'],
 		[new MigrationError('migration-failed', 'x'), 'migration-failed'],
 		[new VersionConflictError('t', 1, 1, 2), 'version-conflict'],
 		[new TenantNotSetError('x', {}), 'tenant-not-set'],

@@ -5,7 +5,10 @@ import { join } from 'node:path';
 import { createDb } from '../connection/db';
 import { requireDatabase, testUrl } from '../connection/test-database';
 import { MigrationError } from '../errors';
-import { migrate } from './runner';
+import { index, table, text, uuid, uuidPrimaryKey } from '../schema';
+import { diffSnapshots, renderSteps } from './diff';
+import { listMigrations, migrate } from './runner';
+import { emptySnapshot, snapshotOf } from './snapshot';
 
 const available = await requireDatabase('migration runner specs');
 
@@ -99,6 +102,65 @@ describe.skipIf(!available)('migrate (PostgreSQL)', () => {
 		expect(await ids()).toEqual(['20260101000000']);
 		const b = await db.query("select to_regclass('sql_mig_b') as t");
 		expect(b[0]).toEqual({ t: null });
+	});
+
+	test('refuses two files with the same id, naming both', async () => {
+		const dir = await folder({
+			'20260101000000_a.sql': 'select 1;',
+			'20260101000000_b.sql': 'select 2;',
+		});
+		const err = await listMigrations(dir).catch((e: unknown) => e);
+		expect(err).toBeInstanceOf(MigrationError);
+		expect((err as MigrationError).code).toBe('duplicate-id');
+		expect((err as MigrationError).message).toContain('20260101000000_a.sql');
+		expect((err as MigrationError).message).toContain('20260101000000_b.sql');
+		const run1 = await run(dir).catch((e: unknown) => e);
+		expect((run1 as MigrationError).code).toBe('duplicate-id');
+	});
+
+	test('keeps the cause of a failing file', async () => {
+		await cleanup();
+		const dir = await folder({
+			'20260101000000_bad.sql': 'select 1/0;',
+		});
+		const err = await run(dir).catch((e: unknown) => e);
+		expect((err as MigrationError).code).toBe('migration-failed');
+		expect((err as MigrationError).cause).toBeInstanceOf(Error);
+	});
+
+	test('a table rename, then a migration on its pk and policy, applies', async () => {
+		await cleanup();
+		const make = (name: string, tenant: boolean, pk: 'id' | 'code') =>
+			snapshotOf({
+				t: table(
+					{
+						id: pk === 'id' ? uuidPrimaryKey() : uuid().notNull(),
+						organisationId: uuid().notNull(),
+						code: pk === 'code' ? text().primaryKey() : text(),
+						label: text(),
+					},
+					{
+						name,
+						indexes: (c) => [index(c.label)],
+						...(tenant ? { tenant: 'organisationId' } : {}),
+					},
+				),
+			});
+		const v1 = make('sql_mig_c', true, 'id');
+		const v2 = make('sql_mig_d', true, 'id');
+		const v3 = make('sql_mig_d', false, 'code');
+		const dir = await folder({
+			'20260101000000_create.sql': renderSteps(
+				diffSnapshots(emptySnapshot, v1),
+			),
+			'20260102000000_rename.sql': renderSteps(diffSnapshots(v1, v2)),
+			'20260103000000_change.sql': renderSteps(diffSnapshots(v2, v3)),
+		});
+		expect((await run(dir)).applied).toHaveLength(3);
+		const pk = await db.query<{ conname: string }>(
+			"select conname from pg_constraint where conrelid = 'sql_mig_d'::regclass and contype = 'p'",
+		);
+		expect(pk).toEqual([{ conname: 'sql_mig_d_pkey' }]);
 	});
 
 	test('refuses a new file older than the last applied one', async () => {

@@ -246,6 +246,7 @@ describe('diff', () => {
 		);
 		expect(sqlOf(tableRenamed)).toEqual([
 			'alter table "items" rename to "things"',
+			'alter table "things" rename constraint "items_pkey" to "things_pkey"',
 		]);
 		expect(() =>
 			diffSnapshots(base, next, { renames: [parseRename('items.nope=x')] }),
@@ -262,9 +263,78 @@ describe('table rename detection', () => {
 		const steps = diffSnapshots(before, snap([tbl('new_things', cols())]));
 		expect(sqlOf(steps)).toEqual([
 			'alter table "old_things" rename to "new_things"',
+			'alter table "new_things" rename constraint "old_things_pkey" to "new_things_pkey"',
 		]);
 		expect(steps[0]?.note).toContain('old_things');
-		expect(renderSteps(steps)).toContain('-- ');
+		expect(renderSteps(steps)).toContain('-- REVIEW: detected rename');
+	});
+
+	test('what is named after the table is renamed with it', () => {
+		const make = (name: string, tenant = true) =>
+			tbl(
+				name,
+				{
+					id: uuidPrimaryKey(),
+					organisationId: uuid().notNull(),
+					code: text().notNull().unique(),
+					status: enumeration(['open', 'done']).notNull(),
+					ownerId: uuid().references(() => organizations.id),
+					label: text().notNull(),
+				},
+				{
+					...(tenant ? { tenant: 'organisationId' as const } : {}),
+					indexes: (c) => [index(c.label)],
+				},
+			);
+		const prev = snap([make('old_things'), organizations]);
+		const next = snap([make('new_things'), organizations]);
+		const steps = diffSnapshots(prev, next);
+		const sqls = sqlOf(steps);
+		expect(sqls).toContain(
+			'alter table "new_things" rename constraint "old_things_pkey" to "new_things_pkey"',
+		);
+		expect(sqls).toContain(
+			'alter table "new_things" rename constraint "old_things_code_key" to "new_things_code_key"',
+		);
+		expect(sqls).toContain(
+			'alter table "new_things" rename constraint "old_things_status_check" to "new_things_status_check"',
+		);
+		expect(sqls).toContain(
+			'alter table "new_things" rename constraint "old_things_owner_id_fkey" to "new_things_owner_id_fkey"',
+		);
+		expect(sqls).toContain(
+			'alter index "old_things_label_idx" rename to "new_things_label_idx"',
+		);
+		expect(sqls).toContain(
+			'alter policy "old_things_tenant" on "new_things" rename to "new_things_tenant"',
+		);
+		// Nothing is dropped or recreated: the rename is the whole migration.
+		expect(sqls.join('\n')).not.toMatch(/drop |create /);
+	});
+
+	test('a later diff addresses the renamed pk and policy', () => {
+		const make = (name: string, tenant: boolean, pk: 'id' | 'code') =>
+			tbl(
+				name,
+				{
+					id: pk === 'id' ? uuidPrimaryKey() : uuid().notNull(),
+					organisationId: uuid().notNull(),
+					code: pk === 'code' ? text().primaryKey() : text(),
+				},
+				tenant ? { tenant: 'organisationId' } : {},
+			);
+		const v1 = snap([make('old_things', true, 'id')]);
+		const v2 = snap([make('new_things', true, 'id')]);
+		const v3 = snap([make('new_things', false, 'code')]);
+		const sqls = sqlOf(diffSnapshots(v2, v3));
+		expect(sqls).toContain(
+			'alter table "new_things" drop constraint "new_things_pkey"',
+		);
+		expect(sqls).toContain('drop policy "new_things_tenant" on "new_things"');
+		// The snapshot of the renamed table equals the next one, so nothing else differs.
+		expect(sqlOf(diffSnapshots(v1, v2)).join('\n')).not.toMatch(
+			/drop |create /,
+		);
 	});
 
 	test('different columns stay a drop and a create', () => {

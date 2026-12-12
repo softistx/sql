@@ -17,6 +17,7 @@ export type SqlErrorCode =
 	| 'checksum-mismatch'
 	| 'missing-file'
 	| 'out-of-order'
+	| 'duplicate-id'
 	| 'migration-failed';
 
 /** Base of every error this package throws. `code` is stable; match it with `isSqlError`. */

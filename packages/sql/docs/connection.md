@@ -104,7 +104,7 @@ A failure reported by the server is rethrown as a `DatabaseError` subclass; the 
 | `VersionConflictError` | `version-conflict` | none (raised by repositories) |
 | `DatabaseError` | `database-error` | any other |
 
-The package's own errors (`ScopeError`, `InvalidCursorError`, `UsageError`, `RowValidationError`, `MigrationError`) share the base `SqlError` and have codes too (`scope-required`, `invalid-cursor`, `invalid-usage`, `row-validation`, `checksum-mismatch`, `missing-file`, `out-of-order`, `migration-failed`).
+The package's own errors (`ScopeError`, `InvalidCursorError`, `UsageError`, `RowValidationError`, `MigrationError`) share the base `SqlError` and have codes too (`scope-required`, `invalid-cursor`, `invalid-usage`, `row-validation`, `checksum-mismatch`, `missing-file`, `out-of-order`, `duplicate-id`, `migration-failed`).
 
 Fields: `code`, `sqlState`, `constraint`, `table`, `column`, `columns` (the key columns of a unique or foreign key violation), `detail`.
 
