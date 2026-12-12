@@ -17,7 +17,7 @@
     },
     "packages/sql": {
       "name": "@softistx/sql",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "bin": {
         "softistx-sql": "./dist/migrate/cli.js",
       },
