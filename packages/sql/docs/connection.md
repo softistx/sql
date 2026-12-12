@@ -1,27 +1,53 @@
 # Connection, transactions and errors
 
-> The guides are being rewritten for the db-first API (`db.select`, `db.find`, tables named by their schema export; #13). Where an example here still shows `.run(executor)`, a table name argument or `relational`, read the README.
-
 `createDb` opens a pool over `Bun.SQL`. PostgreSQL 17+ only.
 
 ```ts
 import { createDb } from '@softistx/sql';
+import * as schema from './schema'; // every table and relation set, exported
 
-const db = createDb('postgres://user:pass@localhost:5432/app');
-// or: createDb({ host, port, user, password, database, max: 10, tls: true })
+const db = createDb({ url: process.env['DATABASE_URL'] ?? '', schema });
+// or: createDb({ host, port, user, password, database, max: 10, tls: true, schema })
+// or, without a schema: createDb('postgres://user:pass@localhost:5432/app')
 
-const rows = await db.query<{ id: string }>('select id from users where email = $1', [email]);
+const rows = await db.query<{ id: string }>('select id from customers where email = $1', [email]);
 await db.close();
 ```
 
-`db.query(text, params)` binds `$1`, `$2`... as parameters. Never build SQL from user input.
+`schema` is the module that exports your tables. It names them (see the [schema guide](schema.md#tables-and-names)) and gives `find` and `repository` their types. A `Db` and a `Tx` (the transaction handle) share the same operations:
+
+| Operation | What it does | Guide |
+|---|---|---|
+| `select`, `insert`, `update`, `delete` | typed, SQL-shaped builders | [query](query.md) |
+| `sql` | typed raw SQL, a tagged template | [query](query.md#raw-sql) |
+| `find`, `findFirst` | a table and its relations, one statement | [relations](relations.md) |
+| `loader` | per-request batching of lookups | [relations](relations.md#batch-loader) |
+| `repository` | tenant scope, soft delete, versions, pages | [repositories](repositories.md) |
+| `scoped(tenantId)` | `find`, `findFirst` and `loader` limited to one tenant | [relations](relations.md#scoped-reads) |
+| `query(text, params)` | a raw statement with `$1`, `$2` parameters | below |
+
+Builders are thenable: awaiting one runs it. `.all()` and `.first()` run it explicitly, `.toSQL()` shows `{ text, params }` without running. Never build SQL text from user input; values go through parameters.
+
+## Options
+
+| Option | Meaning |
+|---|---|
+| `schema` | the schema module; names tables, relations and repositories |
+| `url` or `host`, `port`, `user`, `password`, `database` | where to connect |
+| `max` | pool size |
+| `idleTimeoutSeconds`, `connectionTimeoutSeconds` | `Bun.SQL` timeouts |
+| `tls` | TLS on or off |
+| `instrument` | wraps every query and transaction, see [telemetry](#telemetry-and-slow-queries) |
+| `validate` | row validation for this db: on outside production by default |
+
+`bigint` columns decode to `BigInt` and `numeric` to a string, matching the derived Zod schemas.
 
 ## Transactions
 
 ```ts
-const id = await db.transaction(async (tx) => {
-	const [row] = await tx.query<{ id: string }>('insert into orders (n) values ($1) returning id', [1]);
-	return row.id;
+const orderId = await db.transaction(async (tx) => {
+	const [order] = await tx.insert(orders).values({ organisationId, customerId: id, number: 'A-1' }).returning({ id: orders.id });
+	return order?.id;
 });
 ```
 
@@ -33,100 +59,104 @@ A `tx.transaction(fn)` call is a savepoint. If `fn` throws, only its work is rol
 
 ```ts
 await db.transaction(async (tx) => {
-	await tx.query('insert into orders (n) values (1)');
-	await tx.transaction((inner) => inner.query('insert into orders (n) values (1)')).catch(() => undefined);
-	await tx.query('insert into orders (n) values (2)'); // still commits
+	await tx.query('insert into organisations (id, name) values (gen_random_uuid(), $1)', ['a']);
+	await tx.transaction((inner) => inner.query('select 1/0')).catch(() => undefined);
+	await tx.query('insert into organisations (id, name) values (gen_random_uuid(), $1)', ['b']); // still commits
 });
 ```
 
 ### Isolation and retry
 
 ```ts
-await db.transaction(fn, { isolation: 'serializable', retry: { attempts: 5, baseDelayMs: 20, maxDelayMs: 500 } });
+await db.transaction(
+	async (tx) => tx.query('select 1'),
+	{ isolation: 'serializable', retry: { attempts: 5, baseDelayMs: 20, maxDelayMs: 500 } },
+);
 ```
 
 - `isolation`: `'read committed'` (the PostgreSQL default), `'repeatable read'` or `'serializable'`.
-- `retry`: `true` (3 attempts) or options. The whole callback runs again on `serialization-failure` (40001) and `deadlock-detected` (40P01), with full-jitter exponential backoff. Other errors are never retried. Retry applies to the top-level `db.transaction` only; a callback that is retried must be safe to run again (no side effect outside the database).
+- `retry`: `true` (3 attempts) or options. The whole callback runs again on `serialization-failure` (40001) and `deadlock-detected` (40P01), with full-jitter exponential backoff. Other errors are never retried. Retry applies to the top-level `db.transaction` only, and a retried callback must be safe to run again: no side effect outside the database.
 
-### SET LOCAL
+### Tenant and SET LOCAL
 
-`tx.setLocal(name, value)` runs `select set_config(name, value, true)`: both are bound parameters and the setting ends with the transaction. It is how a tenant or actor id reaches row-level security policies (`current_setting('app.tenant')`).
+`{ tenant }` sets `app.tenant` for the transaction (`set_config(..., true)`), which is what row-level security policies read:
+
+```ts
+await db.transaction(async (tx) => tx.find(orders), { tenant: organisationId });
+```
+
+`tx.setLocal(name, value)` runs `select set_config(name, value, true)` for any other setting; name and value are bound and the setting ends with the transaction. Without a tenant, a query on a tenant table raises [`tenant-not-set`](troubleshooting.md#tenant-not-set).
 
 ## Errors
 
 A failure reported by the server is rethrown as a `DatabaseError` subclass; the driver error is its `cause`. Each has a stable `code`:
 
 | Class | `code` | SQLSTATE |
-| --- | --- | --- |
+|---|---|---|
 | `UniqueViolationError` | `unique-violation` | 23505 |
-| `TenantNotSetError` | `tenant-not-set` | TN001 |
 | `ForeignKeyViolationError` | `foreign-key-violation` | 23503 |
 | `NotNullViolationError` | `not-null-violation` | 23502 |
 | `CheckViolationError` | `check-violation` | 23514 |
 | `SerializationFailureError` | `serialization-failure` | 40001 |
 | `DeadlockError` | `deadlock-detected` | 40P01 |
+| `RowSecurityError` | `row-security-violation` | 42501 |
+| `TenantNotSetError` | `tenant-not-set` | TN001 |
+| `VersionConflictError` | `version-conflict` | none (raised by repositories) |
 | `DatabaseError` | `database-error` | any other |
 
-Fields: `sqlState`, `constraint`, `table`, `column`, `columns` (the key columns of a unique or foreign key violation), `detail`.
+Fields: `code`, `sqlState`, `constraint`, `table`, `column`, `columns` (the key columns of a unique or foreign key violation), `detail`.
 
 ```ts
-import { isSqlError } from '@softistx/sql';
+import { isRetryable, isSqlError } from '@softistx/sql';
 
 try {
-	await db.query('insert into users (email) values ($1)', [email]);
+	await db.insert(customers).values({ organisationId, name: 'Ada', email, profile: { plan: 'free', address: { street: '1 rue X', city: 'Douala', country: 'CM' }, tags: [] } });
 } catch (error) {
-	if (isSqlError(error, 'unique-violation') && error.constraint === 'users_email_key') {
+	if (isSqlError(error, 'unique-violation') && error.columns?.includes('email')) {
 		// tell the user the address is taken
+	}
+	if (isRetryable(error)) {
+		// a serialization failure or a deadlock: run the transaction again
 	}
 	throw error;
 }
 ```
 
-`isSqlError(error)` matches any mapped error; pass a code to narrow. `isRetryable(error)` is true for serialization failures and deadlocks.
-
-## Running the specs
-
-The specs need PostgreSQL. `bun run db:up` starts `postgres:17-alpine` on port 54329 (`bun run db:down` stops it). Set `SQL_TEST_URL` to use another server; without a reachable database the specs skip with a message. For specs of your own code, see the [testing guide](testing.md).
+`isSqlError(error)` matches any mapped error; pass a code to narrow. `isRetryable(error)` is true for serialization failures and deadlocks. Other classes this package throws (`ScopeError`, `InvalidCursorError`, `RowValidationError`, `MigrationError`) are not database errors: see [troubleshooting](troubleshooting.md) for each.
 
 ## Telemetry and slow queries
 
-`createDb({ instrument })` takes an `Instrument` that wraps every query and
-every transaction (a savepoint included), so the core has no telemetry
-dependency. A hook gets the work as `next()` and must return its result.
+`createDb({ instrument })` takes an `Instrument` that wraps every query and every transaction (a savepoint included), so the core has no telemetry dependency. A hook gets the work as `next()` and must return its result.
 
 ```ts
 import { createDb, slowQueryLogger } from '@softistx/sql';
 
 const db = createDb({
-  url,
-  instrument: slowQueryLogger({
-    thresholdMs: 500, // default
-    log: ({ text, durationMs }) => console.warn(`slow query ${durationMs} ms: ${text}`),
-  }),
+	url: process.env['DATABASE_URL'] ?? '',
+	instrument: slowQueryLogger({
+		thresholdMs: 500, // default
+		log: ({ text, durationMs }) => console.warn(`slow query ${durationMs} ms: ${text}`),
+	}),
 });
 ```
 
 `@softistx/sql/telemetry` adapts it to `@softistx/telemetry` (an optional peer):
 
 ```ts
-import { composeInstruments } from '@softistx/sql';
+import { createDb } from '@softistx/sql';
 import { telemetryInstrument } from '@softistx/sql/telemetry';
 
 const db = createDb({
-  url,
-  instrument: telemetryInstrument({
-    slowQuery: { thresholdMs: 250, log: (slow) => logger.warn('slow query', { ...slow }) },
-    // includeParameters: true, // opt in: parameters can hold personal data
-  }),
+	url: process.env['DATABASE_URL'] ?? '',
+	instrument: telemetryInstrument({
+		slowQuery: { thresholdMs: 250, log: (slow) => console.warn('slow query', slow) },
+		// includeParameters: true, // opt in: parameters can hold personal data
+	}),
 });
 ```
 
-Each query is a `client` span named after its verb (`select`, `insert`...)
-with `db.system=postgresql`, `db.query.text` (the statement, with `$1` markers),
-`db.response.returned_rows`. Each transaction is a `transaction` span
-(`db.transaction.isolation`, `db.transaction.attempt`, one span per retry) and
-a nested one a `savepoint` span, parenting the queries run inside. A failure
-marks the span as errored, with the SQLSTATE in `db.response.status_code`.
-Parameters are never on the span or in the slow-query report unless
-`includeParameters` is set (spans only). `composeInstruments(a, b)` runs
-several instruments around the same work.
+Each query is a `client` span named after its verb (`select`, `insert`...) with `db.system=postgresql`, `db.query.text` (the statement, with `$1` markers) and `db.response.returned_rows`. Each transaction is a `transaction` span (`db.transaction.isolation`, `db.transaction.attempt`, one span per retry) and a nested one a `savepoint` span, parenting the queries run inside. A failure marks the span as errored, with the SQLSTATE in `db.response.status_code`. Parameters are never on the span or in the slow-query report unless `includeParameters` is set (spans only). `composeInstruments(a, b)` runs several instruments around the same work.
+
+## Running the specs
+
+The package's own specs need PostgreSQL. `bun run db:up` starts `postgres:17-alpine` on port 54329 (`bun run db:down` stops it). Set `SQL_TEST_URL` to use another server; without a reachable database the specs skip with a message. For specs of your own code, see the [testing guide](testing.md).

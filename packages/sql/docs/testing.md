@@ -1,26 +1,26 @@
 # Testing against PostgreSQL
 
-> The guides are being rewritten for the db-first API (`db.select`, `db.find`, tables named by their schema export; #13). Where an example here still shows `.run(executor)`, a table name argument or `relational`, read the README.
-
 `@softistx/sql/testing` gives each spec file its own ephemeral database, cloned from a template that is built once. Nothing is mocked: specs run the real driver, the real constraints and the real row validation.
 
 ```ts
 import { describe, expect, test } from 'bun:test';
 import { createTestDatabases } from '@softistx/sql/testing';
-import { insert, select } from '@softistx/sql';
+import * as schema from './schema';
 import { orders } from './schema';
 
 const dbs = await createTestDatabases({
-	migrations: './migrations', // or: schema: [orders, ...]
-	setup: async (db) => { await db.query('insert into plans (id) values (1)'); },
+	migrations: './migrations', // or: schema, to build the tables from their snapshot DDL
+	setup: async (db) => {
+		await db.query('select 1'); // seed the template: every clone starts with this data
+	},
 });
 
 describe.skipIf(!dbs.available)('orders', () => {
 	const t = dbs.useTestDb(); // beforeAll creates the database, afterAll drops it
 
 	test('inserts', async () => {
-		await insert(orders).values({ number: 'A1' }).run(t.db);
-		expect(await select().from(orders).run(t.db)).toHaveLength(1);
+		await t.db.insert(orders).values({ organisationId: crypto.randomUUID(), customerId: crypto.randomUUID(), number: 'A1' });
+		expect(await t.db.select().from(orders)).toHaveLength(1);
 	});
 });
 ```
@@ -40,7 +40,7 @@ describe.skipIf(!dbs.available)('orders', () => {
 | --- | --- |
 | `url` | Server URL. Default: `SQL_TEST_URL`, else `postgres://postgres:postgres@localhost:54329/postgres` (what `bun run db:up` starts). |
 | `migrations` | Directory applied with `migrate()`. |
-| `schema` | Tables built from their snapshot DDL, after the migrations. |
+| `schema` | The schema module (`import * as schema`); its tables are built from their snapshot DDL, after the migrations. |
 | `setup` | Seeds the template; every clone starts with that data. |
 | `max` | Pool size of each `Db`. Default 4. |
 
@@ -53,4 +53,4 @@ The role needs `CREATEDB`. Databases left by a killed run are named `sql_t_*` an
 - `bigint` columns decode to `BigInt` (`createDb` turns on Bun.SQL's `bigint` option), matching the derived `z.bigint()`.
 - `numeric` decodes to a string, matching the derived Zod regex, so no precision is lost.
 - A JSON value is bound to a `jsonb` column as is, never pre-stringified, and decodes to an object.
-- A mutation without `returning` reports `run()` -> `{ count }` from the driver's affected-row count.
+- A mutation without `returning` resolves to `{ count }` from the driver's affected-row count.

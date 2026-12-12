@@ -1,169 +1,130 @@
 # @softistx/sql
 
-A Bun-native, type-safe ORM for PostgreSQL, built on `Bun.SQL`. In design: the public surface lands slice by slice. See the [roadmap](https://github.com/softistx/sql/blob/develop/docs/roadmap.md).
+A Bun-native, type-safe ORM for PostgreSQL, built on `Bun.SQL`. The schema is TypeScript, types are inferred, and nothing is generated.
 
 ```sh
 bun add @softistx/sql
 ```
 
-## Schema
+Requires Bun and PostgreSQL 15 or later. `zod` is a peer dependency.
 
-Declare tables in TypeScript. Row, insert and update types are inferred and Zod schemas derived: no code generation.
+## Quick start
+
+Declare the tables. Each table is named after the key it is exported under (`orderLines` becomes `order_lines`), so no name is repeated.
 
 ```ts
-import { z } from 'zod';
-import {
-	enumeration, index, insertSchema, jsonb, now, numeric, sqlExpr, table, text,
-	timestamptz, unique, uuid, uuidPrimaryKey,
-	type Insert, type Row, type Update,
-} from '@softistx/sql';
+// schema.ts
+import { now, numeric, relations, table, text, timestamptz, uuid, uuidPrimaryKey } from '@softistx/sql';
 
-// Tables are named by their export in the schema module: `orders` -> "orders",
-// `orderLines` -> "order_lines". Force a name with `table({ ... }, { name: 'legacy' })`.
-export const orders = table(
+export const customers = table(
 	{
-		id: uuidPrimaryKey(), // uuid v7 generated in TypeScript
-		organizationId: uuid().references(() => organizations.id, { onDelete: 'cascade' }).notNull(),
-		number: text().notNull(),
-		status: enumeration(['open', 'paid'] as const).notNull().default('open'),
-		total: numeric().notNull().default('0'), // a string, to keep precision
-		meta: jsonb(z.object({ source: z.string() })),
+		id: uuidPrimaryKey(), // a uuid v7, generated in TypeScript
+		organisationId: uuid().notNull(),
+		name: text().notNull(),
 		createdAt: timestamptz().notNull().default(now()),
-		deletedAt: timestamptz(),
 	},
-	{
-		indexes: (c) => [
-			unique(c.organizationId, c.number),
-			index(c.createdAt).filter(sqlExpr('deleted_at is null')),
-		],
-	},
+	{ tenant: 'organisationId', softDelete: true, actors: true, version: true },
 );
 
-type OrderRow = Row<typeof orders>; // select
-type NewOrder = Insert<typeof orders>; // organizationId and number required
-type OrderPatch = Update<typeof orders>; // all optional, no id
-const parsed = insertSchema(orders).parse(input);
-```
-
-See the [schema guide](https://github.com/softistx/sql/blob/develop/packages/sql/docs/schema.md).
-
-## Connection and transactions
-
-```ts
-import { createDb, isSqlError } from '@softistx/sql';
-
-import * as schema from './schema'; // tables and relations, exported
-
-const db = createDb({ url: process.env.DATABASE_URL!, schema }); // a pool over Bun.SQL
-
-await db.transaction(
-	async (tx) => {
-		await tx.setLocal('app.tenant', tenantId); // SET LOCAL, bound
-		await tx.query('insert into orders (id) values ($1)', [id]);
-		// A nested call is a savepoint: its failure leaves this transaction alive.
-		await tx.transaction((inner) => inner.query('...')).catch(() => undefined);
-	},
-	// `tenant` also sets app.tenant for the transaction (set_config(..., true))
-	{ isolation: 'serializable', retry: true }, // retries 40001 / 40P01, bounded, jittered
-);
-
-try {
-	await db.query('insert into users (email) values ($1)', [email]);
-} catch (error) {
-	if (isSqlError(error, 'unique-violation')) console.log(error.constraint, error.columns);
-}
-await db.close();
-```
-
-See the [connection guide](https://github.com/softistx/sql/blob/develop/packages/sql/docs/connection.md).
-
-## Queries
-
-A typed, SQL-shaped builder and typed raw SQL. Every statement compiles to `{ text, params }` with `$n` parameters. Builders come from the db (or a transaction) and run when awaited; table names resolve through the db's schema.
-
-```ts
-import { and, count, eq, gt } from '@softistx/sql';
-
-const paid = await db
-	.select({ id: orders.id, who: customers.name }) // who: string | null
-	.from(orders)
-	.leftJoin(customers, eq(orders.customerId, customers.id))
-	.where(and(eq(orders.status, 'paid'), gt(orders.total, '10')))
-	.limit(20); // awaiting runs it; .first() / .all({ validate }) are the finishers
-
-const [row] = await db.insert(customers).values({ name: 'Ada' }).returning();
-
-const stats = await db.sql<{ id: string; n: number }>`
-	select ${orders.id} as id, count(*)::int as n from ${orders} group by ${orders.id}`;
-```
-
-Selects, joins, aggregates, upserts, CTEs and raw SQL are in the [query guide](https://github.com/softistx/sql/blob/develop/packages/sql/docs/query.md). Returned rows are validated against the derived Zod schema outside production.
-
-MIT
-
-## Testing
-
-`@softistx/sql/testing` gives each spec file its own database, cloned from a template built once (migrations or schema DDL, under an advisory lock) and dropped afterwards. Specs skip with a message when PostgreSQL is unreachable.
-
-```ts
-import { createTestDatabases } from '@softistx/sql/testing';
-
-import * as schema from './schema';
-
-const dbs = await createTestDatabases({ migrations: './migrations', schema });
-describe.skipIf(!dbs.available)('orders', () => {
-	const t = dbs.useTestDb(); // t.db is a Db on this file's own database
-	test('works', async () => { await t.db.query('select 1'); });
+export const orders = table({
+	id: uuidPrimaryKey(),
+	customerId: uuid().references(() => customers.id).notNull(),
+	total: numeric().notNull().default('0'), // a string: no precision lost
 });
-```
 
-See the [testing guide](https://github.com/softistx/sql/blob/develop/packages/sql/docs/testing.md).
-
-## Relations
-
-```ts
-const orderRelations = relations(orders, ({ one, many }) => ({
+export const orderRelations = relations(orders, ({ one }) => ({
 	customer: one(customers, { from: orders.customerId, to: customers.id }),
-	lines: many(orderLines, { from: orders.id, to: orderLines.orderId }),
 }));
-// createDb({ schema }) picks the relation sets up from the schema module.
-const rows = await db.find(orders, { with: { customer: true, lines: { limit: 5 } } });
-rows[0]?.lines; // typed array, one SQL statement
 ```
 
-`db.loader(table, key, { scope })` batches per-request lookups, tenant-aware. `db.scoped(tenantId)` gives `find`, `findFirst` and `loader` that filter the tenant column of the root and of every related tenant table, and set `app.tenant` for row-level security. See [relations](docs/relations.md).
-
-## Repositories
+Open a database, and read and write through it:
 
 ```ts
-export const projects = table({ id: uuidPrimaryKey(), organisationId: uuid().notNull(), name: text().notNull() },
-	{ tenant: 'organisationId', softDelete: true, actors: true, version: true });
+import { createDb, eq, gt } from '@softistx/sql';
+import * as schema from './schema';
+import { customers, orders } from './schema';
 
-const mine = db.repository(projects).scoped(organisationId, userId);
-const row = await mine.insert({ name: 'Launch' });
-await mine.update(row.id, { name: 'v2' }, { expectedVersion: row.version }); // VersionConflictError on mismatch
-await mine.softDelete(row.id); // hidden, restorable, cascades along onDelete: 'cascade'
-const page = await mine.connection({ first: 20, orderBy: [['name', 'asc']] }); // edges, cursors, pageInfo
+const db = createDb({ url: process.env['DATABASE_URL'] ?? '', schema });
+
+// A typed, SQL-shaped query: awaiting it runs it.
+const big = await db.select({ id: orders.id, total: orders.total }).from(orders).where(gt(orders.total, '100')).limit(20);
+
+// Relations come back as a typed tree, in one statement.
+const rows = await db.find(orders, { with: { customer: true }, limit: 10 });
+rows[0]?.customer?.name;
+
+// A repository: tenant scope, soft delete, actors, optimistic version, cursor pagination.
+const repo = db.repository(customers).scoped(organisationId, userId);
+const ada = await repo.insert({ name: 'Ada', email: 'ada@example.com', profile });
+await repo.update(ada.id, { name: 'Ada L.' }, { expectedVersion: ada.version });
+const page = await repo.connection({ first: 20, orderBy: [['name', 'asc']] });
+
+// A transaction, with a tenant for row level security.
+await db.transaction(async (tx) => {
+	await tx.update(orders).set({ total: '120' }).where(eq(orders.id, orderId));
+}, { tenant: organisationId });
 ```
 
-`tenant` enables row level security (a policy the migration diff emits, reading `app.tenant` through a generated helper that raises `tenant-not-set` when it is unset) and every scoped call also filters by tenant in code. The application role must not be a superuser or hold BYPASSRLS. See [repositories](docs/repositories.md).
-
-## Migrations
-
-Generated SQL diffs, a committed snapshot and an advisory-locked, checksummed
-runner. Destructive steps are written commented out for review.
+Generate and run the migrations (a reviewed SQL file per change):
 
 ```sh
-sql migrate:generate --schema src/schema.ts --out db/migrations --name add_notes
-sql migrate:check    --schema src/schema.ts --out db/migrations   # fails on drift
-sql migrate:run      --url "$DATABASE_URL" --dir db/migrations    # one-shot service
+sql migrate:generate --schema src/schema.ts --out db/migrations --name initial
+sql migrate:run --url "$DATABASE_URL" --dir db/migrations
 ```
 
-```ts
-import { migrate } from '@softistx/sql/migrate';
+A complete, compiling tour is in [`examples/orders`](https://github.com/softistx/sql/tree/develop/packages/sql/examples/orders).
 
-await migrate({ url: process.env.DATABASE_URL!, dir: 'db/migrations' });
-```
+## What you get
 
-TypeScript data migrations (`<timestamp>_<name>.ts` exporting `up(tx)`) run in
-the same queue. See [docs/migrations.md](docs/migrations.md).
+- **Schema in TypeScript.** Tables, columns, indexes, foreign keys (indexed for you), enums, typed JSONB and full-text search vectors. `Row`, `Insert` and `Update` types and Zod schemas are derived. [Guide](https://github.com/softistx/sql/blob/develop/packages/sql/docs/schema.md).
+- **A query builder and typed raw SQL.** Selects, joins, aggregates, upserts, CTEs, JSON path operators, ranked search, and a `db.sql` template for the rest. Every statement is parameterised. [Guide](https://github.com/softistx/sql/blob/develop/packages/sql/docs/query.md).
+- **Relations in one statement.** `one` and `many` (and many-to-many), `with` to any depth, a batch loader for resolvers. A `one` over a not-null foreign key is typed non-null. [Guide](https://github.com/softistx/sql/blob/develop/packages/sql/docs/relations.md).
+- **Repositories.** Tenant scope enforced by row-level security and in code, soft delete with cascade, actor stamps, optimistic versions, cursor pagination. [Guide](https://github.com/softistx/sql/blob/develop/packages/sql/docs/repositories.md).
+- **Multi-tenant by default.** `db.transaction(fn, { tenant })`, `db.scoped(tenant)`, RLS policies generated for you, and a `tenant-not-set` error instead of an empty result.
+- **Connection and errors.** A pool on `Bun.SQL`, transactions with savepoints, isolation and bounded retries, and typed errors (`isSqlError(error, 'unique-violation')`). [Guide](https://github.com/softistx/sql/blob/develop/packages/sql/docs/connection.md).
+- **Migrations you review.** Generated SQL diffs with rename detection, a committed snapshot, a checksummed runner under an advisory lock, TypeScript data migrations. [Guide](https://github.com/softistx/sql/blob/develop/packages/sql/docs/migrations.md).
+- **A transactional outbox.** Write a message beside the change, relay it through LISTEN/NOTIFY, with retries, parking and purge, and a Redis queue adapter. [Guide](https://github.com/softistx/sql/blob/develop/packages/sql/docs/outbox.md).
+- **Tests on a real database.** One ephemeral database per spec file, cloned from a template. [Guide](https://github.com/softistx/sql/blob/develop/packages/sql/docs/testing.md).
+- **Telemetry.** Spans and a slow query log through `@softistx/sql/telemetry`.
+
+PostgreSQL only, Bun only.
+
+## Subpaths
+
+| Import | Holds |
+| --- | --- |
+| `@softistx/sql` | `table`, columns, `createDb`, the query builder, `relations`, repositories, errors, types |
+| `@softistx/sql/migrate` | `loadSchema`, `generateMigration`, `checkMigrations`, `migrate`; the `sql` CLI is its binary |
+| `@softistx/sql/outbox` | the `outbox` table, `enqueue`, `createOutboxRelay`, `pgListener` |
+| `@softistx/sql/outbox-redis` | `redisQueuePort`; `@softistx/redis` is an optional peer |
+| `@softistx/sql/testing` | `createTestDatabases`, `useTestDb`, `requireDatabase` |
+| `@softistx/sql/telemetry` | `telemetryInstrument`; `@softistx/telemetry` is an optional peer |
+
+## Guides
+
+[Schema](https://github.com/softistx/sql/blob/develop/packages/sql/docs/schema.md), [connection](https://github.com/softistx/sql/blob/develop/packages/sql/docs/connection.md), [queries](https://github.com/softistx/sql/blob/develop/packages/sql/docs/query.md), [relations](https://github.com/softistx/sql/blob/develop/packages/sql/docs/relations.md), [repositories](https://github.com/softistx/sql/blob/develop/packages/sql/docs/repositories.md), [migrations](https://github.com/softistx/sql/blob/develop/packages/sql/docs/migrations.md), [outbox](https://github.com/softistx/sql/blob/develop/packages/sql/docs/outbox.md), [testing](https://github.com/softistx/sql/blob/develop/packages/sql/docs/testing.md), [troubleshooting](https://github.com/softistx/sql/blob/develop/packages/sql/docs/troubleshooting.md) and the [roadmap](https://github.com/softistx/sql/blob/develop/packages/sql/docs/roadmap.md). They ship in the package too, under `node_modules/@softistx/sql/docs`.
+
+## API
+
+- Tables: `table`, `uuid`, `uuidPrimaryKey`, `text`, `integer`, `bigint`, `numeric`, `boolean`, `timestamptz`, `enumeration`, `jsonb`, `searchVector`, `now`, `sqlExpr`, `unique`, `index`.
+- Types: `Row`, `Insert`, `Update`, and `selectSchema`, `insertSchema`, `updateSchema`.
+- Database: `createDb`, then on a `Db` or a `Tx`: `select`, `insert`, `update`, `delete`, `sql`, `find`, `findFirst`, `loader`, `repository`, `scoped`, `query`. `Db` adds `transaction` and `close`; `Tx` adds `setLocal`.
+- Expressions: `eq ne gt gte lt lte between like ilike isNull isNotNull inArray notInArray exists and or not`, `count countDistinct sum avg min max`, `json*` and `matches`, `rank`, `excluded`, `cte`.
+- Relations: `relations`, with `one` and `many`.
+- Errors: `isSqlError`, `isRetryable`, `DatabaseError` and its subclasses, `VersionConflictError`, `TenantNotSetError`, `ScopeError`, `InvalidCursorError`, `RowValidationError`.
+
+## Traps
+
+Each is a [troubleshooting](https://github.com/softistx/sql/blob/develop/packages/sql/docs/troubleshooting.md) entry.
+
+- **`tenant-not-set`**: a tenant table was queried with no tenant. Use `db.transaction(fn, { tenant })`, `db.scoped(tenant)` or a scoped repository.
+- **The app role must not be a superuser or hold `BYPASSRLS`**, or row-level security does nothing.
+- **`update` and `delete` need a `where`**, or `.all()` to mean every row.
+- **`numeric` is a string** and `bigint` a `bigint`: no precision is lost, so do not expect a `number`.
+- **Applied migrations are never edited**: add a new one. The runner refuses a changed checksum.
+- **Two tables with identical columns share their relation types** (a known limit).
+- **At-least-once delivery**: the outbox can send a message twice. Deduplicate on the record id.
+
+## License
+
+MIT

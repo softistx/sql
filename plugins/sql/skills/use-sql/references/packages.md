@@ -8,9 +8,18 @@ One entry per package: what it is, its entry points, its peers and the docs its 
 
 A Bun-native, type-safe ORM for PostgreSQL, built on Bun.SQL
 
-- Entry points: `@softistx/sql`
-- Peers: `typescript` `^6.0.3 || ^7.0.0`
+- Entry points: `@softistx/sql`, `@softistx/sql/migrate`, `@softistx/sql/testing`, `@softistx/sql/telemetry`, `@softistx/sql/outbox`, `@softistx/sql/outbox-redis`
+- Peers: `zod` `^4.0.0`, `typescript` `^6.0.3 || ^7.0.0`, `@softistx/telemetry` `^0.5.0` (optional), `@softistx/redis` `>=0.24.2 <1` (optional)
 - Read first: `node_modules/@softistx/sql/README.md` (sections API and Traps)
 - Shipped docs:
   - `node_modules/@softistx/sql/docs/README.md`: @softistx/sql: documentation
+  - `node_modules/@softistx/sql/docs/connection.md`: Connection, transactions and errors
+  - `node_modules/@softistx/sql/docs/migrations.md`: Migrations
+  - `node_modules/@softistx/sql/docs/outbox.md`: Transactional outbox
+  - `node_modules/@softistx/sql/docs/query.md`: Query guide
+  - `node_modules/@softistx/sql/docs/relations.md`: Relations
+  - `node_modules/@softistx/sql/docs/repositories.md`: Repositories
   - `node_modules/@softistx/sql/docs/roadmap.md`: Roadmap
+  - `node_modules/@softistx/sql/docs/schema.md`: Schema guide
+  - `node_modules/@softistx/sql/docs/testing.md`: Testing against PostgreSQL
+  - `node_modules/@softistx/sql/docs/troubleshooting.md`: Troubleshooting
