@@ -14,6 +14,8 @@ export interface NodeSpec {
 
 export interface FindSpec extends NodeSpec {
 	readonly table: AnyTable;
+	/** Adds `tenant = tenantId` to the root and to every related tenant table. */
+	readonly tenantId?: string | undefined;
 }
 
 export const specOf = (value: true | NodeSpec): NodeSpec =>

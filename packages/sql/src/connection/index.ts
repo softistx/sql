@@ -9,6 +9,7 @@ export {
 	type TransactionInfo,
 } from './instrument';
 export { makeOperations, type Operations } from './operations';
+export type { Scoped } from './scoped';
 export type {
 	Db,
 	DbOptions,
