@@ -1,3 +1,4 @@
+import { UsageError } from '../errors';
 import { TENANT_NOT_SET_SQLSTATE } from '../errors/errors';
 import { UNACCENT_FUNCTION } from '../schema/search';
 import {
@@ -35,7 +36,9 @@ export interface DiffOptions {
 export function parseRename(text: string): Rename {
 	const [left, to] = text.split('=');
 	if (left === undefined || to === undefined || left === '' || to === '')
-		throw new Error(`Invalid rename "${text}": use table.old=new or old=new.`);
+		throw new UsageError(
+			`Invalid rename "${text}": use table.old=new or old=new.`,
+		);
 	const dot = left.indexOf('.');
 	if (dot < 0) return { from: left, to };
 	return { table: left.slice(0, dot), from: left.slice(dot + 1), to };
@@ -234,7 +237,7 @@ function applyRenames(
 	}
 	const unused = renames.find((r) => !used.has(r));
 	if (unused !== undefined)
-		throw new Error(
+		throw new UsageError(
 			`Rename ${unused.table === undefined ? '' : `${unused.table}.`}${unused.from}=${unused.to} matches nothing in the last snapshot.`,
 		);
 	return { version: 1, tables };

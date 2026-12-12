@@ -1,3 +1,4 @@
+import { UsageError } from '../errors';
 import { toSnakeCase } from './naming';
 import { type AnyTable, metaOf, tableMeta } from './table';
 
@@ -47,7 +48,7 @@ export class SchemaNames {
 			return meta.explicitName;
 		const found = this.tables.get(t);
 		if (!found)
-			throw new Error(
+			throw new UsageError(
 				`Table ${describeTable(t)} is not in this db's schema: export it from the schema module`,
 			);
 		return found.name;
@@ -60,7 +61,7 @@ export class SchemaNames {
 			return meta.explicitName;
 		const found = this.tables.get(t);
 		if (!found)
-			throw new Error(
+			throw new UsageError(
 				`Table ${describeTable(t)} is not in this db's schema: export it from the schema module`,
 			);
 		return found.key;
@@ -97,13 +98,13 @@ export function nameTables(schema: SchemaObject): SchemaNames {
 		if (!isTable(value)) continue;
 		const known = tables.get(value);
 		if (known)
-			throw new Error(
+			throw new UsageError(
 				`Table ${describeTable(value)} is exported under two names, "${known.key}" and "${key}": export it once.`,
 			);
 		const name = metaOf(value).explicitName ?? toSnakeCase(key);
 		const other = byName.get(name);
 		if (other)
-			throw new Error(
+			throw new UsageError(
 				`Two tables are named "${name}": ${describeTable(other)} and ${describeTable(value)}. Give one a \`name\` option or another key.`,
 			);
 		tables.set(value, { key, name });

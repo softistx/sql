@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path';
 import { SQL } from 'bun';
 import { makeTx, run } from '../connection/transaction';
 import type { Tx } from '../connection/types';
+import { MigrationError, UsageError } from '../errors';
 import { nameTables } from '../schema';
 
 /** The advisory lock key every runner of this package takes. */
@@ -35,20 +36,6 @@ export interface MigrateOptions {
 export interface MigrateResult {
 	readonly applied: readonly AppliedMigration[];
 	readonly skipped: number;
-}
-
-export class MigrationError extends Error {
-	constructor(
-		readonly code:
-			| 'checksum-mismatch'
-			| 'missing-file'
-			| 'out-of-order'
-			| 'failed',
-		message: string,
-	) {
-		super(message);
-		this.name = 'MigrationError';
-	}
 }
 
 const sha256 = (text: string): string =>
@@ -153,7 +140,7 @@ async function apply(
 				} else {
 					const mod = (await import(file.path)) as MigrationModule;
 					if (typeof mod.up !== 'function')
-						throw new Error(`${file.path} does not export up(tx).`);
+						throw new UsageError(`${file.path} does not export up(tx).`);
 					await mod.up(makeTx(raw, { names: nameTables({}) }));
 				}
 				await run(
@@ -169,7 +156,7 @@ async function apply(
 			});
 		} catch (error) {
 			throw new MigrationError(
-				'failed',
+				'migration-failed',
 				`Migration ${file.id}_${file.name} failed and was rolled back: ${(error as Error).message}`,
 			);
 		}

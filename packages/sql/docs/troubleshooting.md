@@ -1,20 +1,34 @@
 # Troubleshooting
 
-One entry per error you can hit, headed by the message or code to search for. Database errors are `DatabaseError`s with a `code`; match them with `isSqlError(error, code)`. The other classes (`ScopeError`, `InvalidCursorError`, `MigrationError`, `RowValidationError`) are separate and matched with `instanceof`.
+One entry per error you can hit, headed by the message or code to search for. Every error this package throws extends `SqlError` and carries a stable `code`. Match it with `isSqlError(error, code)`: the guard narrows to the class of that code. `isSqlError(error)` alone narrows to `SqlError`.
 
 ```ts
-import { isSqlError, ScopeError } from '@softistx/sql';
+import { isSqlError } from '@softistx/sql';
 
 try {
 	await db.insert(customers).values(input);
 } catch (error) {
 	if (isSqlError(error, 'unique-violation')) console.log(error.constraint, error.columns);
-	else if (error instanceof ScopeError) console.log(error.code); // 'scope-required'
+	else if (isSqlError(error, 'scope-required')) console.log(error.message); // ScopeError
 	else throw error;
 }
 ```
 
-A `DatabaseError` carries `code`, `sqlState`, `constraint`, `table`, `column`, `columns`, `detail` and the driver error as `cause`.
+| Code | Class |
+|---|---|
+| `unique-violation`, `foreign-key-violation`, `not-null-violation`, `check-violation`, `serialization-failure`, `deadlock-detected`, `row-security-violation`, `tenant-not-set`, `database-error` | `DatabaseError` and its subclasses |
+| `version-conflict` | `VersionConflictError` |
+| `scope-required` | `ScopeError` |
+| `invalid-cursor` | `InvalidCursorError` |
+| `invalid-usage` | `UsageError` |
+| `row-validation` | `RowValidationError` |
+| `checksum-mismatch`, `missing-file`, `out-of-order`, `migration-failed` | `MigrationError` |
+
+A `DatabaseError` carries `sqlState`, `constraint`, `table`, `column`, `columns`, `detail` and the driver error as `cause`.
+
+### `UsageError`
+
+Code `invalid-usage`. You called the package wrongly (a managed column in `update`, a missing `version` or `softDelete`, a bad `connection` argument, an unknown column or relation, `update` or `delete` without `where`, a table missing from the schema, a topic with no queue). The message says what to change; the entries below list them. It is a programming error: fix the call, do not catch it.
 
 - [Database errors](#database-errors): unique, foreign key, not null, check, serialization, deadlock, row security
 - [Tenant](#tenant): `tenant-not-set`, `ScopeError`, `scoped()`
@@ -112,7 +126,7 @@ Nothing is filtered or refused. PostgreSQL skips row-level security for superuse
 
 ### `ScopeError`
 
-Code `scope-required`. Not a `DatabaseError`: match it with `instanceof ScopeError`. Messages:
+Code `scope-required`. Match it with `isSqlError(error, 'scope-required')`. Messages:
 
 - `<table> is a tenant table: use scoped(tenantId), or unscoped() on purpose`: you called a repository of a tenant table without a scope.
 
@@ -129,7 +143,7 @@ Code `scope-required`. Not a `DatabaseError`: match it with `instanceof ScopeErr
 `ScopeError`, from `db.scoped('')`, `tx.scoped('')` and `repository.scoped('')`. The id is empty, usually because it is `undefined ?? ''` upstream. A scoped read with no tenant would otherwise run unfiltered or hit `tenant-not-set`, so it is refused early. Check the session before calling:
 
 ```ts
-if (!organisationId) throw new Error('no organisation selected');
+if (!organisationId) throw new Response('no organisation selected', { status: 400 });
 const mine = db.scoped(organisationId);
 ```
 
@@ -182,18 +196,18 @@ Plain `Error`s, raised before any query:
 
 ## Queries and schema
 
-### `update without where would touch every row: add where(...) or all()`
+### `update without where would touch every row: add where(...) or everyRow()`
 
-(`delete` likewise.) The statement has no `where`. Add one, or say you mean every row with `.all()`:
+`UsageError`; `delete` likewise. The statement has no `where`. Add one, or say you mean every row with `.everyRow()`:
 
 ```ts
 import { eq } from '@softistx/sql';
 
 await db.delete(orderLines).where(eq(orderLines.orderId, orderId));
-await db.delete(orderLines).all(); // every row, on purpose
+await db.delete(orderLines).everyRow(); // every row, on purpose
 ```
 
-On `update` and `delete`, `.all()` means "every row". On a select it means "run and return the rows".
+`.all()` keeps one meaning everywhere: run the statement and return its rows.
 
 ### `insert needs values(...)` and `set(...) needs at least one value`
 
@@ -273,7 +287,7 @@ Code `out-of-order`. A branch added a migration with an older timestamp than one
 
 ### `Migration <id> failed and was rolled back: <reason>`
 
-Code `failed`. The file's SQL (or `up(tx)`) raised; its transaction was rolled back and the queue stopped. Fix the file (it was not applied, so editing it is allowed) and run again.
+Code `migration-failed`. The file's SQL (or `up(tx)`) raised; its transaction was rolled back and the queue stopped. Fix the file (it was not applied, so editing it is allowed) and run again.
 
 ### The runner waits and prints nothing
 

@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createDb } from '../connection/db';
 import { requireDatabase, testUrl } from '../connection/test-database';
-import { MigrationError, migrate } from './runner';
+import { MigrationError } from '../errors';
+import { migrate } from './runner';
 
 const available = await requireDatabase('migration runner specs');
 
@@ -94,7 +95,7 @@ describe.skipIf(!available)('migrate (PostgreSQL)', () => {
 			'20260103000000_c.sql': 'create table sql_mig_c (id int);',
 		});
 		const err = await run(dir).catch((e: unknown) => e);
-		expect((err as MigrationError).code).toBe('failed');
+		expect((err as MigrationError).code).toBe('migration-failed');
 		expect(await ids()).toEqual(['20260101000000']);
 		const b = await db.query("select to_regclass('sql_mig_b') as t");
 		expect(b[0]).toEqual({ t: null });

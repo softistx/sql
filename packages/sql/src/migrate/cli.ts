@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
 import { parseArgs } from 'node:util';
+import { UsageError } from '../errors';
 import { parseRename } from './diff';
 import { checkMigrations, generateMigration, loadSchema } from './generate';
 import { migrate } from './runner';
@@ -36,7 +37,8 @@ export async function main(argv: readonly string[]): Promise<number> {
 		return 0;
 	}
 	const need = (value: string | undefined, flag: string): string => {
-		if (value === undefined) throw new Error(`Missing --${flag}.\n\n${usage}`);
+		if (value === undefined)
+			throw new UsageError(`Missing --${flag}.\n\n${usage}`);
 		return value;
 	};
 	if (command === 'migrate:generate') {

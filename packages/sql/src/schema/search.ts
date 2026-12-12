@@ -1,3 +1,4 @@
+import { UsageError } from '../errors';
 export type SearchWeight = 'A' | 'B' | 'C' | 'D';
 
 /** One source column of a search vector, by its key in the table. */
@@ -35,15 +36,15 @@ export function normalizeSearch(
 	known: (key: string) => boolean,
 ): readonly { column: string; weight: SearchWeight | undefined }[] {
 	if (!LANGUAGE.test(spec.language))
-		throw new Error(
+		throw new UsageError(
 			`Search language "${spec.language}" of ${table} is not a configuration name.`,
 		);
 	if (spec.from.length === 0)
-		throw new Error(`A search vector of ${table} needs a source column.`);
+		throw new UsageError(`A search vector of ${table} needs a source column.`);
 	return spec.from.map((source) => {
 		const column = typeof source === 'string' ? source : source.column;
 		if (!known(column))
-			throw new Error(
+			throw new UsageError(
 				`Search source "${column}" of ${table} is not a column of the table.`,
 			);
 		return {

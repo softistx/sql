@@ -111,7 +111,7 @@ PostgreSQL only, Bun only.
 - Database: `createDb`, then on a `Db` or a `Tx`: `select`, `insert`, `update`, `delete`, `sql`, `find`, `findFirst`, `loader`, `repository`, `scoped`, `query`. `Db` adds `transaction` and `close`; `Tx` adds `setLocal`.
 - Expressions: `eq ne gt gte lt lte between like ilike isNull isNotNull inArray notInArray exists and or not`, `count countDistinct sum avg min max`, `json*` and `matches`, `rank`, `excluded`, `cte`.
 - Relations: `relations`, with `one` and `many`.
-- Errors: `isSqlError`, `isRetryable`, `DatabaseError` and its subclasses, `VersionConflictError`, `TenantNotSetError`, `ScopeError`, `InvalidCursorError`, `RowValidationError`.
+- Errors: every error extends `SqlError` with a stable `code`. `isSqlError(error, code)` narrows to the class of that code, `isRetryable`; `DatabaseError` and its subclasses, `VersionConflictError`, `TenantNotSetError`, `ScopeError`, `InvalidCursorError`, `RowValidationError`, `MigrationError`, and `UsageError` (`invalid-usage`) for misuse.
 
 ## Traps
 
@@ -119,7 +119,7 @@ Each is a [troubleshooting](https://github.com/softistx/sql/blob/develop/package
 
 - **`tenant-not-set`**: a tenant table was queried with no tenant. Use `db.transaction(fn, { tenant })`, `db.scoped(tenant)` or a scoped repository.
 - **The app role must not be a superuser or hold `BYPASSRLS`**, or row-level security does nothing.
-- **`update` and `delete` need a `where`**, or `.all()` to mean every row.
+- **`update` and `delete` need a `where`**, or `.everyRow()` to mean every row (`.all()` always runs the statement and returns its rows).
 - **`numeric` is a string** and `bigint` a `bigint`: no precision is lost, so do not expect a `number`.
 - **Applied migrations are never edited**: add a new one. The runner refuses a changed checksum.
 - **Two tables with identical columns share their relation types** (a known limit).

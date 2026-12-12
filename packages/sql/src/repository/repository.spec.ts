@@ -4,6 +4,7 @@ import {
 	isSqlError,
 	RowSecurityError,
 	TenantNotSetError,
+	UsageError,
 	VersionConflictError,
 } from '../errors';
 import { eq } from '../query';
@@ -155,12 +156,19 @@ describe.skipIf(!dbs.available)('repositories on PostgreSQL', () => {
 			expectedVersion: 1,
 			actualVersion: 2,
 		});
+		const caught = await conflict.catch((error: unknown) => error);
+		expect(isSqlError(caught, 'version-conflict')).toBe(true);
+		if (isSqlError(caught, 'version-conflict'))
+			expect(caught.actualVersion).toBe(2);
 		expect(
 			await a.update(Bun.randomUUIDv7(), { name: 'x' }, { expectedVersion: 1 }),
 		).toBeUndefined();
 		await expect(
 			a.update(row.id, { organisationId: B } as never),
-		).rejects.toThrow(/managed/);
+		).rejects.toMatchObject({
+			code: 'invalid-usage',
+			message: expect.stringMatching(/managed/),
+		});
 		expect((await a.update(row.id, { name: 'plain' }))?.version).toBe(3);
 	});
 
@@ -265,7 +273,9 @@ describe.skipIf(!dbs.available)('repositories on PostgreSQL', () => {
 		expect(empty.edges).toEqual([]);
 		expect(empty.pageInfo.endCursor).toBeNull();
 
-		await expect(c.connection({ first: 1, last: 1 })).rejects.toThrow();
+		await expect(c.connection({ first: 1, last: 1 })).rejects.toBeInstanceOf(
+			UsageError,
+		);
 		await expect(
 			c.connection({ first: 1, after: 'garbage' }),
 		).rejects.toBeInstanceOf(InvalidCursorError);

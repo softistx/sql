@@ -1,10 +1,10 @@
+import { ScopeError } from '../errors';
 import type { SchemaShape } from '../query/identity';
 import type { Runtime } from '../query/run';
 import { SelectStart } from '../query/select';
 import { FindFirst, FindQuery } from '../relations/find';
 import { createLoader, type LoaderOptions } from '../relations/loader';
 import type { FindSpec, NodeSpec } from '../relations/spec';
-import { ScopeError } from '../repository/errors';
 import type { RepoHost, RepoTx } from '../repository/repository';
 import { type AnyTable, type ColRef, metaOf } from '../schema';
 import type { Operations } from './operations';

@@ -139,7 +139,7 @@ await db.delete(orderLines).where(eq(orderLines.orderId, orderId));
 
 - Insert fills a column left out from its default: a TypeScript default (`uuidPrimaryKey()`, a static value) is bound as a parameter; a SQL default (`now()`) is left to the database. Many rows may carry different keys.
 - `returning()` returns every column; `returning({ alias: table.col })` picks some. A returning statement is a builder like a select (`await`, `.all()`, `.first()`).
-- `update` and `delete` **refuse to run without `where`**: `update without where would touch every row: add where(...) or all()`. Call `.all()` on the statement to say you mean every row. On these two, `.all()` means "every row", not "return rows".
+- `update` and `delete` **refuse to run without `where`**: a `UsageError` (`update without where would touch every row: add where(...) or everyRow()`). Call `.everyRow()` on the statement to say you mean every row. `.all()` always means "run and return the rows", on these two as well.
 - jsonb columns are sent as `$n::jsonb`.
 - These builders write the columns you give them. Soft delete, actors, versions and tenant scope are the [repository](repositories.md)'s job.
 

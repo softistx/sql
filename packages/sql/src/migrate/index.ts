@@ -1,3 +1,4 @@
+export { MigrationError, type MigrationErrorCode } from '../errors';
 export {
 	type DiffOptions,
 	diffSnapshots,
@@ -23,7 +24,6 @@ export {
 	MIGRATION_LOCK_KEY,
 	type MigrateOptions,
 	type MigrateResult,
-	MigrationError,
 	type MigrationFile,
 	migrate,
 } from './runner';

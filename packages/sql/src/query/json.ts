@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { UsageError } from '../errors';
 import type { ColRef } from '../schema';
 import { type ParamCtx, qualified } from './context';
 import { Computed } from './expr';
@@ -16,7 +17,8 @@ const literal = (value: string): string => `'${value.replaceAll("'", "''")}'`;
 
 function keyLiteral(key: string | number): string {
 	if (typeof key === 'number') {
-		if (!Number.isInteger(key)) throw new Error(`Invalid array index ${key}`);
+		if (!Number.isInteger(key))
+			throw new UsageError(`Invalid array index ${key}`);
 		return String(key);
 	}
 	return literal(key);

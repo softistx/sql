@@ -1,4 +1,5 @@
 import type { z } from 'zod';
+import { UsageError } from '../errors';
 import { type AnyTable, type ColRef, metaOf } from '../schema';
 import type { Agg, Computed } from './expr';
 
@@ -28,7 +29,7 @@ export function columnSchema(
 	const source = sources.get(ref.table);
 	const column = source ? metaOf(source.table).columns[ref.key] : undefined;
 	if (!source || !column) {
-		throw new Error(`Column "${ref.key}" is not in this query`);
+		throw new UsageError(`Column "${ref.key}" is not in this query`);
 	}
 	const base: z.ZodType = column.meta.notNull
 		? column.zod

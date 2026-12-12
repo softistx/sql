@@ -1,5 +1,6 @@
 import type { z } from 'zod';
 import type { Executor } from '../connection/types';
+import { RowValidationError } from '../errors';
 import {
 	type Buildable,
 	type Compiled,
@@ -27,21 +28,6 @@ export const shouldValidate = (options?: RunOptions): boolean =>
 	options?.validate ??
 	globalValidate ??
 	process.env['NODE_ENV'] !== 'production';
-
-/** A returned row did not match the schema derived from its tables. */
-export class RowValidationError extends Error {
-	constructor(
-		readonly index: number,
-		readonly issues: readonly z.core.$ZodIssue[],
-	) {
-		super(
-			`Row ${index} does not match its schema: ${issues
-				.map((i) => `${i.path.join('.') || '(row)'}: ${i.message}`)
-				.join('; ')}`,
-		);
-		this.name = 'RowValidationError';
-	}
-}
 
 /** How a statement's rows come back: their reshaping and their schema. */
 export interface RowShape {
