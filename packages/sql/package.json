@@ -39,6 +39,11 @@
 			"types": "./dist/outbox/index.d.ts",
 			"import": "./dist/outbox/index.js",
 			"default": "./dist/outbox/index.js"
+		},
+		"./outbox-redis": {
+			"types": "./dist/outbox-redis/index.d.ts",
+			"import": "./dist/outbox-redis/index.js",
+			"default": "./dist/outbox-redis/index.js"
 		}
 	},
 	"keywords": [
@@ -68,19 +73,21 @@
 			"src/testing/index.ts",
 			"src/telemetry/index.ts",
 			"src/outbox/index.ts",
+			"src/outbox-redis/index.ts",
 			"src/migrate/cli.ts"
 		]
 	},
 	"devDependencies": {
+		"@softistx/redis": "0.24.2",
+		"@softistx/telemetry": "^0.5.1",
 		"@types/bun": "^1.4.5",
-		"zod": "^4.6.7",
-		"@softistx/telemetry": "^0.5.1"
+		"zod": "^4.6.7"
 	},
 	"peerDependencies": {
 		"zod": "^4.0.0",
 		"typescript": "^6.0.3 || ^7.0.0",
 		"@softistx/telemetry": "^0.5.0",
-		"@softistx/redis": ">=0.24.0"
+		"@softistx/redis": ">=0.24.2 <1"
 	},
 	"bin": {
 		"sql": "./dist/migrate/cli.js"
