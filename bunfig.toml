@@ -1,0 +1,7 @@
+# Bun is the package manager here, so registry configuration lives in bunfig,
+# not in a .npmrc.
+#
+# @softistx/* are public on npmjs: installing needs no token. Only the publish
+# step of publish.yml holds NPM_TOKEN.
+[install.scopes]
+"@softistx" = { url = "https://registry.npmjs.org" }

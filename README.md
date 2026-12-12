@@ -1,28 +1,27 @@
 # @softistx/sql
 
-A Bun-native ORM for PostgreSQL, built on `Bun.SQL`. It is type-safe out of the box, with no code generation step.
+A Bun-native, type-safe ORM for PostgreSQL, built on `Bun.SQL`. The schema is TypeScript, types are inferred, nothing is generated.
 
-> Status: in design. The first slice is a timed type-inference spike. See [docs/roadmap.md](docs/roadmap.md) once it lands.
+```sh
+bun add @softistx/sql
+```
 
-## Goals
+The package, its quick start and its guides are in [packages/sql](packages/sql/README.md):
 
-- **Schema in TypeScript.** Tables, columns, indexes, foreign keys and row-level security are declared in code. Read and write types are inferred from that declaration, and Zod schemas are derived from it. Nothing is generated.
-- **Three layers:**
-  - a typed, SQL-shaped query builder;
-  - repositories, with tenant scope, soft delete, actors, optimistic versions and cursor pagination;
-  - typed raw SQL with schema references, as an escape hatch.
-- **Relations in one query.** Nested relations load in a single statement, returned as a typed tree. A per-request batch loader is included.
-- **Migrations you review.** Generated SQL diffs are committed and append-only, and the runner applies them under an advisory lock.
-- **Multi-tenant by default.** A tenant column is enforced both by PostgreSQL row-level security and by a scope in the code.
-- **Batteries:**
-  - transactions and savepoints;
-  - typed JSONB columns;
-  - full-text search;
-  - a transactional outbox and LISTEN/NOTIFY;
-  - an ephemeral database per test file;
-  - telemetry spans.
+- schema, queries, relations and repositories with tenant scope and row-level security;
+- reviewed SQL migrations, a transactional outbox, an ephemeral database per test file.
 
-PostgreSQL only. Bun only.
+See the [roadmap](docs/roadmap.md) for what is shipped and what comes next, and [AGENTS.md](AGENTS.md) for the design decisions and house rules.
+
+## Development
+
+```sh
+bun install
+bun run lint
+bun run typecheck   # bun check, and the snippets of the docs
+bun run build
+bun run test
+```
 
 ## License
 

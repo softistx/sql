@@ -1,0 +1,40 @@
+{
+	"name": "sql",
+	"private": true,
+	"type": "module",
+	"workspaces": [
+		"packages/*"
+	],
+	"scripts": {
+		"build": "bun run --filter './packages/*' build",
+		"typecheck": "bun run typecheck:scripts && bun run --filter './packages/*' typecheck && bun run typecheck:budget && bun run check:docs",
+		"typecheck:budget": "bun run scripts/typecheck-budget.ts packages/sql",
+		"typecheck:scripts": "bun check -p scripts/tsconfig.json",
+		"check:docs": "bun run scripts/check-docs.ts",
+		"test": "bun run --filter './packages/*' test",
+		"fix": "biome check",
+		"format": "biome format",
+		"lint": "biome lint",
+		"changeset": "changeset",
+		"changeset:version": "changeset version && bun install --lockfile-only",
+		"changeset:publish": "bun run build && bun run scripts/publish.ts",
+		"verify:artifacts": "bun run scripts/verify-artifacts.ts",
+		"changeset:private": "bun run scripts/check-changesets.ts",
+		"changeset:status": "changeset status --since=origin/develop",
+		"db:up": "docker compose up -d --wait",
+		"db:down": "docker compose down -v",
+		"plugins:index": "bun run scripts/plugin-index.ts"
+	},
+	"devDependencies": {
+		"@biomejs/biome": "^2.6.10",
+		"@changesets/changelog-github": "^1.0.1",
+		"@changesets/cli": "^3.1.0",
+		"@changesets/parse": "^1.1.0",
+		"@types/bun": "^1.4.5",
+		"typescript": "~7.0.2"
+	},
+	"overrides": {
+		"typescript": "~7.0.2"
+	},
+	"packageManager": "bun@1.4.5"
+}

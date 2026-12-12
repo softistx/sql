@@ -1,0 +1,102 @@
+{
+	"name": "@softistx/sql",
+	"version": "0.0.0",
+	"description": "A Bun-native, type-safe ORM for PostgreSQL, built on Bun.SQL",
+	"license": "MIT",
+	"type": "module",
+	"main": "./dist/index.js",
+	"types": "./dist/index.d.ts",
+	"files": [
+		"dist",
+		"docs",
+		"README.md",
+		"package.json",
+		"LICENSE"
+	],
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"import": "./dist/index.js",
+			"default": "./dist/index.js"
+		},
+		"./package.json": "./package.json",
+		"./migrate": {
+			"types": "./dist/migrate/index.d.ts",
+			"import": "./dist/migrate/index.js",
+			"default": "./dist/migrate/index.js"
+		},
+		"./testing": {
+			"types": "./dist/testing/index.d.ts",
+			"import": "./dist/testing/index.js",
+			"default": "./dist/testing/index.js"
+		},
+		"./telemetry": {
+			"types": "./dist/telemetry/index.d.ts",
+			"import": "./dist/telemetry/index.js",
+			"default": "./dist/telemetry/index.js"
+		},
+		"./outbox": {
+			"types": "./dist/outbox/index.d.ts",
+			"import": "./dist/outbox/index.js",
+			"default": "./dist/outbox/index.js"
+		},
+		"./outbox-redis": {
+			"types": "./dist/outbox-redis/index.d.ts",
+			"import": "./dist/outbox-redis/index.js",
+			"default": "./dist/outbox-redis/index.js"
+		}
+	},
+	"keywords": [
+		"postgresql",
+		"orm",
+		"bun",
+		"typescript"
+	],
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/softistx/sql.git",
+		"directory": "packages/sql"
+	},
+	"publishConfig": {
+		"registry": "https://registry.npmjs.org/",
+		"access": "public"
+	},
+	"scripts": {
+		"build": "bun run ../../build.ts",
+		"test": "bun test src --pass-with-no-tests",
+		"typecheck": "bun check"
+	},
+	"nxgt": {
+		"entrypoints": [
+			"src/index.ts",
+			"src/migrate/index.ts",
+			"src/testing/index.ts",
+			"src/telemetry/index.ts",
+			"src/outbox/index.ts",
+			"src/outbox-redis/index.ts",
+			"src/migrate/cli.ts"
+		]
+	},
+	"devDependencies": {
+		"@softistx/redis": "0.24.2",
+		"@softistx/telemetry": "^0.5.1",
+		"@types/bun": "^1.4.5",
+		"zod": "^4.6.7"
+	},
+	"peerDependencies": {
+		"zod": "^4.0.0",
+		"@softistx/telemetry": "^0.5.0",
+		"@softistx/redis": ">=0.24.2 <1"
+	},
+	"bin": {
+		"softistx-sql": "./dist/migrate/cli.js"
+	},
+	"peerDependenciesMeta": {
+		"@softistx/telemetry": {
+			"optional": true
+		},
+		"@softistx/redis": {
+			"optional": true
+		}
+	}
+}

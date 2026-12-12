@@ -1,0 +1,16 @@
+{
+	"extends": "../../tsconfig.base.json",
+	"compilerOptions": {
+		"rootDirs": ["src", "examples"],
+		"outDir": "dist",
+		"paths": {
+			"@softistx/sql": ["./src/index.ts"],
+			"@softistx/sql/outbox": ["./src/outbox/index.ts"],
+			"@softistx/sql/outbox-redis": ["./src/outbox-redis/index.ts"],
+			"@softistx/sql/telemetry": ["./src/telemetry/index.ts"],
+			"@softistx/sql/testing": ["./src/testing/index.ts"],
+			"@softistx/sql/migrate": ["./src/migrate/index.ts"]
+		}
+	},
+	"include": ["src", "examples"]
+}
