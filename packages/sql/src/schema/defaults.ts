@@ -6,8 +6,9 @@ export class SqlExpression {
 /** Wraps SQL text as an expression: `sqlExpr('now()')`. The text is not escaped. */
 export const sqlExpr = (text: string): SqlExpression => new SqlExpression(text);
 
-/** The database's current time, as a column default. */
-export const now = (): SqlExpression => sqlExpr('now()');
+/** The database's current time to the millisecond, as JavaScript dates hold it, as a column default. */
+export const now = (): SqlExpression =>
+	sqlExpr(`date_trunc('milliseconds', now())`);
 
 /** A UUIDv7 generated in TypeScript when a row is inserted. Pass it to `.default()`. */
 export const uuidv7 = (): string => Bun.randomUUIDv7();

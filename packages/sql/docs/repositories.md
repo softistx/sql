@@ -25,7 +25,8 @@ await mine.update(row.id, { name: 'Launch 2' }, { expectedVersion: row.version }
 | --- | --- | --- |
 | `tenant: 'column'` | nothing (you declare the column) | row level security, and a tenant predicate on every scoped call |
 | `softDelete: true` | `deletedAt`, `deletedBy` | `softDelete` and `restore`; deleted rows are hidden |
-| `actors: true` | `createdAt`, `updatedAt`, `createdBy`, `updatedBy` | stamped from the scope's actor; timestamps default to `now()` truncated to the millisecond |
+| `timestamps: true` | `createdAt`, `updatedAt` | not null, default `now()` truncated to the millisecond; `updatedAt` is stamped by every update; off by default |
+| `actors: true` | `createdBy`, `updatedBy`, and the `timestamps` columns | implies `timestamps`; the actors are stamped from the scope's actor |
 | `version: true` | `version` integer, default 1 | bumped by every update |
 
 The added columns are part of `Row`, `Insert` and `Update`. Declaring one yourself throws.

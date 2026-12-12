@@ -16,6 +16,7 @@ export interface Facts {
 	readonly pk: string;
 	readonly tenant: string | undefined;
 	readonly softDelete: boolean;
+	readonly timestamps: boolean;
 	readonly actors: boolean;
 	readonly versioned: boolean;
 	ref(key: string): ColRef;
@@ -36,6 +37,7 @@ export function factsOf(t: AnyTable, name: string): Facts {
 		pk,
 		tenant: meta.tenant,
 		softDelete: meta.softDelete,
+		timestamps: meta.timestamps,
 		actors: meta.actors,
 		versioned: meta.versioned,
 		ref(key) {
@@ -52,7 +54,8 @@ export function managedKeys(f: Facts): string[] {
 		f.pk,
 		...(f.tenant === undefined ? [] : [f.tenant]),
 		...(f.softDelete ? ['deletedAt', 'deletedBy'] : []),
-		...(f.actors ? ['createdAt', 'createdBy', 'updatedAt', 'updatedBy'] : []),
+		...(f.timestamps ? ['createdAt', 'updatedAt'] : []),
+		...(f.actors ? ['createdBy', 'updatedBy'] : []),
 		...(f.versioned ? ['version'] : []),
 	];
 }
@@ -64,10 +67,8 @@ export function touch(
 	at: Date,
 ): Record<string, unknown> {
 	const set: Record<string, unknown> = {};
-	if (f.actors) {
-		set['updatedAt'] = at;
-		if (actor !== undefined) set['updatedBy'] = actor;
-	}
+	if (f.timestamps) set['updatedAt'] = at;
+	if (f.actors && actor !== undefined) set['updatedBy'] = actor;
 	if (f.versioned) set['version'] = new Raw('"version" + 1');
 	return set;
 }

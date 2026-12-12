@@ -245,7 +245,7 @@ export class Repository<T extends AnyTable> {
 			row['createdBy'] ??= this.scope.actor;
 			row['updatedBy'] ??= this.scope.actor;
 		}
-		if (f.actors) {
+		if (f.timestamps) {
 			row['createdAt'] ??= at;
 			row['updatedAt'] ??= at;
 		}

@@ -6,7 +6,7 @@ import {
 	text,
 	timestamptz,
 } from './column';
-import { sqlExpr } from './defaults';
+import { now } from './defaults';
 import type { IndexDefinition } from './indexes';
 import { toSnakeCase } from './naming';
 import { normalizeSearch } from './search';
@@ -30,7 +30,9 @@ export interface TableMeta<
 	readonly tenant: Tn | undefined;
 	/** `deletedAt` and `deletedBy` exist and repositories hide deleted rows. */
 	readonly softDelete: boolean;
-	/** `createdAt`, `updatedAt`, `createdBy` and `updatedBy` exist. */
+	/** `createdAt` and `updatedAt` exist (`timestamps`, implied by `actors`). */
+	readonly timestamps: boolean;
+	/** `createdBy` and `updatedBy` exist, on top of the timestamps. */
 	readonly actors: boolean;
 	/** An integer `version` exists, bumped by every repository update. */
 	readonly versioned: boolean;
@@ -75,7 +77,9 @@ export interface TableOptions<C extends ColumnMap> {
 	readonly tenant?: keyof C & string;
 	/** Adds `deletedAt` and `deletedBy`; repositories soft delete and hide deleted rows. */
 	readonly softDelete?: boolean;
-	/** Adds `createdAt`, `updatedAt`, `createdBy` and `updatedBy`, filled by repositories. */
+	/** Adds `createdAt` and `updatedAt` (not null, default `now()` to the millisecond), filled by repositories. */
+	readonly timestamps?: boolean;
+	/** Implies `timestamps` and adds `createdBy` and `updatedBy`, filled by repositories. */
 	readonly actors?: boolean;
 	/** Adds an integer `version` (1 on insert), bumped by every repository update. */
 	readonly version?: boolean;
@@ -91,13 +95,11 @@ export type OptionColumns<O> = (O extends { softDelete: true }
 			readonly deletedBy: Actor;
 		}
 	: unknown) &
+	(O extends { timestamps: true } | { actors: true }
+		? { readonly createdAt: CreatedAt; readonly updatedAt: CreatedAt }
+		: unknown) &
 	(O extends { actors: true }
-		? {
-				readonly createdAt: CreatedAt;
-				readonly updatedAt: CreatedAt;
-				readonly createdBy: Actor;
-				readonly updatedBy: Actor;
-			}
+		? { readonly createdBy: Actor; readonly updatedBy: Actor }
 		: unknown) &
 	(O extends { version: true }
 		? { readonly version: Column<number, true, true, false> }
@@ -105,11 +107,9 @@ export type OptionColumns<O> = (O extends { softDelete: true }
 
 type TenantKey<O> = O extends { tenant: infer K extends string } ? K : never;
 
-/** Milliseconds, as JavaScript dates hold: cursors over these columns compare exactly. */
-const nowMs = () => sqlExpr(`date_trunc('milliseconds', now())`);
-
 function optionColumns(options: {
 	softDelete?: boolean | undefined;
+	timestamps?: boolean | undefined;
 	actors?: boolean | undefined;
 	version?: boolean | undefined;
 }): Record<string, AnyColumn> {
@@ -118,9 +118,11 @@ function optionColumns(options: {
 		added['deletedAt'] = timestamptz() as AnyColumn;
 		added['deletedBy'] = text() as AnyColumn;
 	}
+	if (options.timestamps || options.actors) {
+		added['createdAt'] = timestamptz().notNull().default(now()) as AnyColumn;
+		added['updatedAt'] = timestamptz().notNull().default(now()) as AnyColumn;
+	}
 	if (options.actors) {
-		added['createdAt'] = timestamptz().notNull().default(nowMs()) as AnyColumn;
-		added['updatedAt'] = timestamptz().notNull().default(nowMs()) as AnyColumn;
 		added['createdBy'] = text() as AnyColumn;
 		added['updatedBy'] = text() as AnyColumn;
 	}
@@ -199,6 +201,7 @@ function build(
 		indexes: options.indexes?.(holder as ColumnRefs<ColumnMap>) ?? [],
 		tenant: options.tenant,
 		softDelete: options.softDelete === true,
+		timestamps: options.timestamps === true || options.actors === true,
 		actors: options.actors === true,
 		versioned: options.version === true,
 	};

@@ -13,6 +13,8 @@ export type ReferentialAction =
 export interface ForeignKeyOptions {
 	readonly onDelete?: ReferentialAction;
 	readonly onUpdate?: ReferentialAction;
+	/** `false` skips the index every foreign key column gets by default. */
+	readonly index?: boolean;
 }
 
 /**

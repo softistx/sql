@@ -21,8 +21,8 @@ A schema is plain TypeScript. Types are inferred from it and Zod schemas derived
 A column is nullable until `.notNull()`. Modifiers return a new column:
 
 - `.notNull()`, `.primaryKey()` (implies not null), `.unique()`.
-- `.default(x)`: a static value, a function run in TypeScript (`uuidv7`), or `sqlExpr('now()')` evaluated by the database. `now()` is `sqlExpr('now()')`.
-- `.references(() => other.id, { onDelete: 'cascade' })`: a foreign key; the target must have the same type. Actions: `cascade`, `restrict`, `set null`, `set default`, `no action`.
+- `.default(x)`: a static value, a function run in TypeScript (`uuidv7`), or `sqlExpr('now()')` evaluated by the database. `now()` is the database's current time truncated to the millisecond (`date_trunc('milliseconds', now())`), as JavaScript dates hold it.
+- `.references(() => other.id, { onDelete: 'cascade' })`: a foreign key; the target must have the same type. Actions: `cascade`, `restrict`, `set null`, `set default`, `no action`. A referencing column gets an index (`<table>_<column>_idx`) unless a declared index, a unique constraint or the primary key already starts with it; `{ index: false }` opts out.
 - `.name('db_name')`: overrides the database name.
 
 `uuidPrimaryKey()` is `uuid().primaryKey().default(uuidv7)`.
