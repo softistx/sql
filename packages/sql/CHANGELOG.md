@@ -1,5 +1,11 @@
 # @softistx/sql
 
+## 1.0.1
+
+### Patch Changes
+
+- [#60](https://github.com/softistx/sql/pull/60) [`69cf840`](https://github.com/softistx/sql/commit/69cf840418718a93906c637fbfb927fcef028933) Thanks [@SteveGT96](https://github.com/SteveGT96)! - A repository `update` or `softDelete` on a table without a tenant now runs as one statement, with no transaction around it, so an update with an expected version costs about the same as raw SQL.
+
 ## 1.0.0
 
 ### Major Changes
