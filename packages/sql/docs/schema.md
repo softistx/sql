@@ -123,6 +123,8 @@ export const invoices = table(
 
 `jsonb(zodSchema)` types the column by the schema's output. `Row`, `Insert` and `Update` carry it, and `selectSchema` and `insertSchema` validate the document. Index it with `index(c.profile).using('gin')`; path operators are in the [query guide](query.md#jsonb-paths).
 
+A value is stored as the JSON it is: a string stays a string, a number stays a number. JS `null` in a nullable jsonb column is SQL `NULL` (the column's absence), not the JSON value `null`; to store the JSON `null` write it in SQL (`'null'::jsonb`). A bigint anywhere in the value throws a `UsageError`, since JSON has no bigint: convert it to a string or a number first.
+
 ```ts
 import { index, jsonb, table, uuidPrimaryKey } from '@softistx/sql';
 import { z } from 'zod';

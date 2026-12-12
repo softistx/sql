@@ -1,5 +1,6 @@
 import type { Operations } from '../connection';
 import { quote } from '../query/context';
+import { stringifyJson } from '../query/json-text';
 import { DEFAULT_CHANNEL, outbox } from './table';
 
 export interface OutboxMessage {
@@ -34,7 +35,7 @@ export async function enqueue(
 			Bun.randomUUIDv7(),
 			message.topic,
 			message.key ?? null,
-			JSON.stringify(message.payload ?? null),
+			stringifyJson(message.payload ?? null),
 		],
 	);
 	const id = rows[0]?.id as string;

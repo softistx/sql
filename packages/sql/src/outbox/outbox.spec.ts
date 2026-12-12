@@ -285,3 +285,14 @@ describe.skipIf(!dbs.available)('outbox', () => {
 		expect(idx?.def).toContain('sent_at IS NULL');
 	});
 });
+
+describe('pgListener', () => {
+	test('a failed listen rejects (and closes its client)', async () => {
+		await expect(
+			pgListener('postgres://nobody:none@127.0.0.1:1/none')(
+				'channel',
+				() => {},
+			),
+		).rejects.toBeDefined();
+	});
+});

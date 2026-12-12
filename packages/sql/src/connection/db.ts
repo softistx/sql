@@ -73,11 +73,13 @@ export function createDb<const S extends SchemaShape = Record<never, never>>(
 									txOptions.tenant,
 								]);
 							return fn(
-								makeTx<S>(raw, {
-									names,
-									instrument,
-									validate: options.validate,
-								}),
+								makeTx<S>(
+									raw,
+									{ names, instrument, validate: options.validate },
+									0,
+									undefined,
+									txOptions.tenant,
+								),
 							);
 						}),
 				),

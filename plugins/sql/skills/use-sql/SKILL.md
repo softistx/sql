@@ -49,7 +49,8 @@ points, peers and the docs it ships.
   never through free builders; there is no `.run()`.
 - A tenant table is reached only through `db.transaction(fn, { tenant })`,
   `db.scoped(tenant)` or a scoped repository; the application role is never a
-  superuser or `BYPASSRLS`.
+  superuser or `BYPASSRLS`. One transaction serves one tenant: a scoped call for
+  another tenant on the same `Tx` throws `tenant-mismatch`.
 - A migration that was applied is never edited. Generate a new one.
 - A change to the schema is `softistx-sql migrate:generate`, reviewed, then committed
   with its `snapshot.json`.

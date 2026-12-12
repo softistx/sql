@@ -70,8 +70,9 @@ A table rename also renames what is named after the table, so later diffs find
 the objects under their new names: the primary key (`<old>_pkey`), uniques,
 checks and foreign keys (`alter table … rename constraint`), indexes
 (`alter index … rename to`) and the tenant policy (`<old>_tenant`,
-`alter policy … rename to`). A name that does not start with `<old>_` (one you
-chose with `index({ name })`) is yours and stays.
+`alter policy … rename to`). Only a name equal to the default derived from the
+old table follows it (`<old>_email_key`, `<old>_label_idx`); a name you chose
+with `.named()` is yours and stays, even when it starts with `<old>_`.
 
 When the diff infers a table rename itself (one dropped and one created table
 with the same columns), the generated file marks it

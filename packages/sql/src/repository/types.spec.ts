@@ -1,5 +1,5 @@
 import { describe, expectTypeOf, test } from 'bun:test';
-import type { Row } from '../schema';
+import { integer, type Row, table, text, uuid } from '../schema';
 import type { notes, projects } from './fixtures';
 import type { IdOf, RepoInsert, RepoUpdate, Where } from './types';
 
@@ -37,6 +37,20 @@ describe('repository types (checked by bun check)', () => {
 	test('ids are typed as the primary-key column', () => {
 		expectTypeOf<IdOf<typeof projects>>().toEqualTypeOf<string>();
 		expectTypeOf<IdOf<typeof notes>>().toEqualTypeOf<string>();
+	});
+
+	test('an integer primary key types ids as number', () => {
+		const counters = table({ id: integer().primaryKey(), label: text() });
+		expectTypeOf<IdOf<typeof counters>>().toEqualTypeOf<number>();
+	});
+
+	test('a composite primary key types ids as the union of its columns', () => {
+		const memberships = table({
+			organisationId: uuid().primaryKey(),
+			position: integer().primaryKey(),
+			role: text(),
+		});
+		expectTypeOf<IdOf<typeof memberships>>().toEqualTypeOf<string | number>();
 	});
 
 	test('a where value is never undefined', () => {

@@ -20,7 +20,7 @@ try {
 | `version-conflict` | `VersionConflictError` |
 | `scope-required` | `ScopeError` |
 | `invalid-cursor` | `InvalidCursorError` |
-| `invalid-usage` | `UsageError` |
+| `invalid-usage`, `tenant-mismatch` | `UsageError` |
 | `row-validation` | `RowValidationError` |
 | `checksum-mismatch`, `missing-file`, `out-of-order`, `duplicate-id`, `migration-failed` | `MigrationError` |
 
@@ -28,10 +28,10 @@ A `DatabaseError` carries `sqlState`, `constraint`, `table`, `column`, `columns`
 
 ### `UsageError`
 
-Code `invalid-usage`. You called the package wrongly (a managed column in `update`, a missing `version` or `softDelete`, a bad `connection` argument, an unknown column or relation, `update` or `delete` without `where`, a table missing from the schema, a topic with no queue). The message says what to change; the entries below list them. It is a programming error: fix the call, do not catch it.
+Code `invalid-usage`. You called the package wrongly (a managed column in `update`, a missing `version` or `softDelete`, a bad `connection` argument, an unknown column or relation, `update` or `delete` without `where`, a table missing from the schema, a topic with no queue, a bigint inside a jsonb value, a table name over 58 bytes). The message says what to change; the entries below list them. It is a programming error: fix the call, do not catch it.
 
 - [Database errors](#database-errors): unique, foreign key, not null, check, serialization, deadlock, row security
-- [Tenant](#tenant): `tenant-not-set`, `ScopeError`, `scoped()`
+- [Tenant](#tenant): `tenant-not-set`, `tenant-mismatch`, `ScopeError`, `scoped()`
 - [Repositories](#repositories): version conflict, managed columns, cursors
 - [Queries and schema](#queries-and-schema)
 - [Migrations](#migrations)
@@ -100,9 +100,9 @@ Any other SQLSTATE, as a plain `DatabaseError`. Read `error.sqlState` and `error
 
 ## Transactions
 
-### `A statement or transaction was issued on a transaction handle from inside its own savepoint callback`
+### `A transaction was opened on a transaction handle from inside its own savepoint callback`
 
-`UsageError`. Inside `tx.transaction(fn)`, `fn` was written against the outer `tx` (a query, a builder, a repository or another `tx.transaction`). The outer handle runs one statement or savepoint at a time and is busy running `fn`, so the call would wait for itself. Use the handle the callback receives:
+`UsageError`. Inside `tx.transaction(fn)`, `fn` opened another savepoint on the outer `tx`. The outer handle runs one savepoint at a time and is busy running `fn`, so the call would wait for itself. (A plain query on the outer `tx` does not wait: it runs inside the savepoint.) Use the handle the callback receives:
 
 ```ts
 await db.transaction(async (tx) => {
@@ -136,6 +136,25 @@ await db.transaction(async (tx) => {
 
 `isSqlError(error, 'tenant-not-set')` detects it. A database created before 1.0 gets the helper function at the next `migrate:generate`.
 
+### `tenant-mismatch`
+
+Message: `This transaction already serves tenant "<a>": one transaction serves one tenant, so "<b>" needs its own transaction.` `UsageError`, code `tenant-mismatch`.
+
+**When.** `tx.scoped(b)` or a repository scoped to `b` ran on a transaction that already serves tenant `a`: opened with `{ tenant: a }`, set by an earlier scoped call (a released savepoint included), or set by hand with `setLocal('app.tenant', a)`.
+
+**Why.** `app.tenant` is one setting per transaction, and the row-level security policy reads it. Switching it back and forth under parallel statements would let a statement run under the wrong tenant, so the package refuses the switch instead of guessing.
+
+**Fix.** Use one transaction per tenant:
+
+```ts
+await db.transaction(async (tx) => tx.scoped("tenant-a").find(orders));
+await db.transaction(async (tx) => tx.scoped("tenant-b").find(orders));
+// or, outside a transaction, one statement per call:
+const [mineA, mineB] = await Promise.all([db.scoped("tenant-a").find(orders), db.scoped("tenant-b").find(orders)]);
+```
+
+`isSqlError(error, 'tenant-mismatch')` detects it. A transaction that already serves a tenant takes `scoped` of that same tenant any number of times.
+
 ### RLS has no effect
 
 Nothing is filtered or refused. PostgreSQL skips row-level security for superusers, for roles with `BYPASSRLS` and, without `force`, for the table owner. Connect the application as a role that is none of these, and run migrations with a different, owning role ([repositories](repositories.md#row-level-security)).
@@ -162,6 +181,14 @@ Code `scope-required`. Match it with `isSqlError(error, 'scope-required')`. Mess
 if (!organisationId) throw new Response('no organisation selected', { status: 400 });
 const mine = db.scoped(organisationId);
 ```
+
+### A bigint inside a jsonb value
+
+`UsageError`: `A bigint cannot be stored in a jsonb value (at "<key>")`. JSON has no bigint, so a jsonb column (and a jsonb path operand or an outbox payload) refuses one. Convert it first: `String(n)` to keep every digit, or `Number(n)` when it is small.
+
+### Table name too long
+
+`UsageError` from `snapshotOf` (and so `migrate:generate`): `Table name "<name>" is <n> bytes ... at most 58 bytes`. PostgreSQL keeps 63 bytes of an identifier and `<table>_pkey` needs 5 more, so a longer table name would break the renames of what is named after it. Shorten the table's key or `name`.
 
 ## Repositories
 

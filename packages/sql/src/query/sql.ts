@@ -8,6 +8,7 @@ import {
 	tableSql,
 } from './context';
 import { Expr } from './expr';
+import { stringifyJson } from './json-text';
 import { type Runtime, runRows } from './run';
 
 /** A value bound as a parameter. Plain objects are sent as JSON text. */
@@ -37,7 +38,7 @@ function writeInterpolation(value: Interpolation, ctx: ParamCtx): string {
 			!(value instanceof Uint8Array) &&
 			!Array.isArray(value)
 		) {
-			return ctx.push(JSON.stringify(value));
+			return ctx.push(stringifyJson(value));
 		}
 	}
 	return ctx.push(value);

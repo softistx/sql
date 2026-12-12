@@ -3,8 +3,13 @@ import { SqlError, type SqlErrorCode } from './base';
 
 /** The package was used wrongly: the message says what to change. */
 export class UsageError extends SqlError {
-	constructor(message: string) {
-		super(message, 'invalid-usage');
+	declare readonly code: 'invalid-usage' | 'tenant-mismatch';
+
+	constructor(
+		message: string,
+		code: 'invalid-usage' | 'tenant-mismatch' = 'invalid-usage',
+	) {
+		super(message, code);
 	}
 }
 

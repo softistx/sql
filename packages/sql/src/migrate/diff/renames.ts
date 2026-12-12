@@ -1,8 +1,12 @@
 import { UsageError } from '../../errors';
 import {
+	type CheckSnapshot,
+	type ForeignKeySnapshot,
+	type IndexSnapshot,
 	quoteIdent as q,
 	type Snapshot,
 	type TableSnapshot,
+	type UniqueSnapshot,
 } from '../snapshot';
 import { policyName } from './rls';
 import type { Rename, Step } from './types';
@@ -19,9 +23,37 @@ export function parseRename(text: string): Rename {
 	return { table: left.slice(0, dot), from: left.slice(dot + 1), to };
 }
 
-/** `<old>_rest` becomes `<new>_rest`; a name that does not start with the table's is the author's own. */
-const rederive = (name: string, from: string, to: string): string =>
-	name.startsWith(`${from}_`) ? `${to}${name.slice(from.length)}` : name;
+/** The column a generated enum check is about: the identifier its expression opens with. */
+const checkColumn = (expression: string): string | undefined =>
+	expression.match(/^"((?:[^"]|"")*)" in /)?.[1]?.replaceAll('""', '"');
+
+const derivedUnique = (table: string, x: UniqueSnapshot) =>
+	`${table}_${x.columns.join('_')}_key`;
+const derivedCheck = (table: string, x: CheckSnapshot) => {
+	const column = checkColumn(x.expression);
+	return column === undefined ? undefined : `${table}_${column}_check`;
+};
+const derivedForeignKey = (table: string, x: ForeignKeySnapshot) =>
+	`${table}_${x.columns.join('_')}_fkey`;
+const derivedIndex = (table: string, x: IndexSnapshot) =>
+	`${table}_${x.columns.join('_')}_${x.unique ? 'key' : 'idx'}`;
+
+/**
+ * Only a name equal to the one derived from the old table (the default the
+ * snapshot gives it) follows the table: `users_email_key` becomes
+ * `people_email_key`, a name the author chose (`users_by_label`) is left alone.
+ */
+const rederive = <T extends { readonly name: string }>(
+	x: T,
+	derived: (table: string, x: T) => string | undefined,
+	from: string,
+	to: string,
+): string => {
+	const known = derived(from, x);
+	return known !== undefined && x.name === known
+		? `${to}${x.name.slice(from.length)}`
+		: x.name;
+};
 
 /**
  * After `alter table from rename to to`, renames what is named after the table
@@ -45,9 +77,10 @@ function renameDerived(
 	const renamed = <T extends { readonly name: string }>(
 		items: readonly T[],
 		constraint: boolean,
+		derived: (table: string, x: T) => string | undefined,
 	): T[] =>
 		items.map((x) => {
-			const name = rederive(x.name, from, to);
+			const name = rederive(x, derived, from, to);
 			if (constraint) onTable(x.name, name);
 			else if (name !== x.name)
 				steps.push({
@@ -56,10 +89,10 @@ function renameDerived(
 				});
 			return { ...x, name };
 		});
-	const uniques = renamed(t.uniques, true);
-	const checks = renamed(t.checks, true);
-	const foreignKeys = renamed(t.foreignKeys, true);
-	const indexes = renamed(t.indexes, false);
+	const uniques = renamed(t.uniques, true, derivedUnique);
+	const checks = renamed(t.checks, true, derivedCheck);
+	const foreignKeys = renamed(t.foreignKeys, true, derivedForeignKey);
+	const indexes = renamed(t.indexes, false, derivedIndex);
 	if (t.rowSecurity !== undefined)
 		steps.push({
 			sql: `alter policy ${q(policyName(from))} on ${q(to)} rename to ${q(policyName(to))}`,

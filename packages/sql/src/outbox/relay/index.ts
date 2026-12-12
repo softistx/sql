@@ -17,7 +17,13 @@ export type {
 export function pgListener(url: string): Listener {
 	return async (channel, onNotify) => {
 		const sql = new SQL({ url, max: 1, adapter: 'postgres' });
-		await sql.listen(channel, () => onNotify());
+		try {
+			await sql.listen(channel, () => onNotify());
+		} catch (error) {
+			// The client is not handed back, so nobody else can close it.
+			await sql.close().catch(() => undefined);
+			throw error;
+		}
 		return () => sql.close();
 	};
 }
