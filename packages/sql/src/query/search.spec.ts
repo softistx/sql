@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { diffSnapshots, renderSteps } from '../migrate/diff';
+import { diffSnapshots, renderSteps } from '../migrate/diff/index';
 import { emptySnapshot, snapshotOf } from '../migrate/snapshot';
 import { type Insert, insertSchema, nameTables, updateSchema } from '../schema';
 import { createTestDatabases } from '../testing';

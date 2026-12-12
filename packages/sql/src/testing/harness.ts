@@ -4,7 +4,7 @@ import { SQL } from 'bun';
 import { createDb } from '../connection/db';
 import type { Db } from '../connection/types';
 import { UsageError } from '../errors';
-import { diffSnapshots, renderSteps } from '../migrate/diff';
+import { diffSnapshots, renderSteps } from '../migrate/diff/index';
 import { listMigrations, migrate } from '../migrate/runner';
 import { emptySnapshot, snapshotOf } from '../migrate/snapshot';
 import type { SchemaShape } from '../query/identity';
