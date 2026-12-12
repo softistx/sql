@@ -1,5 +1,5 @@
 import { type ParamCtx, quote, tableSql } from '../query/context';
-import type { Expr } from '../query/expr';
+import { type Expr, eq } from '../query/expr';
 import { refsOf } from '../query/tables';
 import {
 	type AnyTable,
@@ -17,6 +17,8 @@ const CHUNK = 40;
 export interface EmitContext {
 	readonly params: ParamCtx;
 	readonly relationsOf: (table: AnyTable) => RelRecord;
+	/** The tenant every tenant table reached is filtered on, when the find is scoped. */
+	readonly tenantId?: string | undefined;
 	next(): number;
 }
 
@@ -64,6 +66,17 @@ export function orderSql(
 		}
 	}
 	return parts.length > 0 ? ` order by ${parts.join(', ')}` : '';
+}
+
+/** `tenant = id` on a tenant table, nothing on any other (or when `tenantId` is unset). */
+export function tenantOf(
+	table: AnyTable,
+	tenantId: string | undefined,
+): Expr | undefined {
+	const key = metaOf(table).tenant;
+	if (tenantId === undefined || key === undefined) return undefined;
+	const ref = refsOf(table)[key];
+	return ref === undefined ? undefined : eq(ref, tenantId);
 }
 
 export const whereOf = (spec: NodeSpec, table: AnyTable): Expr | undefined => {
@@ -129,14 +142,24 @@ function relationSql(
 	const target = aliased(def.target, alias);
 	const parent = `${quote(parentAlias)}.${quote(def.from.dbName)}`;
 	const conditions: string[] = [];
+	const scope = (t: AnyTable): void => {
+		const tenant = tenantOf(t, ctx.tenantId);
+		if (tenant) conditions.push(`(${tenant.build(ctx.params)})`);
+	};
 	if (def.through) {
 		const join = `j${n}`;
+		const joined = tenantOf(
+			aliased(def.through.from.table, join),
+			ctx.tenantId,
+		);
+		const joinTenant = joined ? ` and ${joined.build(ctx.params)}` : '';
 		conditions.push(
-			`exists (select 1 from ${tableSql(def.through.from.table, ctx.params)} ${quote(join)} where ${quote(join)}.${quote(def.through.from.dbName)} = ${parent} and ${quote(join)}.${quote(def.through.to.dbName)} = ${quote(alias)}.${quote(def.to.dbName)})`,
+			`exists (select 1 from ${tableSql(def.through.from.table, ctx.params)} ${quote(join)} where ${quote(join)}.${quote(def.through.from.dbName)} = ${parent} and ${quote(join)}.${quote(def.through.to.dbName)} = ${quote(alias)}.${quote(def.to.dbName)}${joinTenant})`,
 		);
 	} else {
 		conditions.push(`${quote(alias)}.${quote(def.to.dbName)} = ${parent}`);
 	}
+	scope(target);
 	const extra = whereOf(spec, target);
 	if (extra) conditions.push(`(${extra.build(ctx.params)})`);
 	const from = `from ${tableSql(def.target, ctx.params)} ${quote(alias)} where ${conditions.join(' and ')}`;

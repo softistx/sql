@@ -70,6 +70,20 @@ const one = await createLoader(db, products, products.id).load(id); // first row
 
 The scope value is added to the statement and is part of the cache key, so two tenants never share a result. Lookups with different scope values in one tick are separate statements. Row-level security itself is separate (it holds even without a scope).
 
+## Scoped reads: `db.scoped(tenantId)`
+
+`db.scoped(tenantId)` (and `tx.scoped(tenantId)`) returns `find`, `findFirst` and `loader`, typed like the db's own. Each statement runs in a transaction (a savepoint inside a `Tx`) that sets `app.tenant`, so row-level security passes with no manual `setLocal`, and it filters the tenant column in code as well: on the root table and on every related tenant table, many-to-many join tables included. Tables without a tenant are left alone, and the scoped `loader` adds its tenant scope on its own.
+
+```ts
+const mine = db.scoped(organisationId);
+const rows = await mine.find(projects, { with: { tasks: true, labels: true } });
+const project = await mine.findFirst(projects, { where: eq(projects.name, 'alpha') });
+const tasksOf = mine.loader(tasks, tasks.projectId); // no `scope` option needed
+await db.transaction(async (tx) => tx.scoped(organisationId).find(projects));
+```
+
+Plain `db.find` on a tenant table stays available for code that relies on row-level security alone (it needs `app.tenant` set by `db.transaction(fn, { tenant })` or `tx.setLocal`). Inside a `Tx`, `tx.scoped` leaves `app.tenant` set for the rest of that transaction, as a scoped repository does.
+
 ## Limits
 
 - Completion of relation names inside an empty `with: {}` is not guaranteed by the language service.

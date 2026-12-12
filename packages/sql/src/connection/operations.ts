@@ -12,8 +12,9 @@ import {
 } from '../relations/loader';
 import type { FindSpec, NodeSpec } from '../relations/spec';
 import type { FindOptions, FindRow, WithArg } from '../relations/types';
-import { type RepoHost, Repository } from '../repository/repository';
+import { Repository } from '../repository/repository';
 import type { AnyTable, ColRef, Row, SchemaNames } from '../schema';
+import { makeScoped, type Scoped, type ScopeHost } from './scoped';
 import type { Executor } from './types';
 
 /**
@@ -50,13 +51,21 @@ export interface Operations<S extends SchemaShape = SchemaShape>
 	): Loader<Row<T>, V>;
 	/** Typed access to one table, with scoping, soft delete and versions. */
 	repository<T extends AnyTable>(table: T): Repository<T>;
+	/**
+	 * `find`, `findFirst` and `loader` limited to one tenant. Each statement runs
+	 * in a transaction that sets `app.tenant`, so row-level security passes, and
+	 * filters the tenant column of the root and of every related tenant table in
+	 * code. Tables without a tenant are left alone. Plain `find` stays for code
+	 * that relies on row-level security alone.
+	 */
+	scoped(tenantId: string): Scoped<S>;
 }
 
 /** Builds the operations of one connection. `host` is the db or transaction that owns them. */
 export function makeOperations<S extends SchemaShape>(
 	runtime: Runtime,
 	names: SchemaNames,
-	host: () => RepoHost,
+	host: () => ScopeHost,
 ): Operations<S> {
 	const find = (table: AnyTable, options: object = {}): FindQuery<never> =>
 		new FindQuery<never>(
@@ -87,6 +96,7 @@ export function makeOperations<S extends SchemaShape>(
 				options,
 			),
 		repository: (table: AnyTable) => new Repository(host(), table),
+		scoped: (tenantId: string) => makeScoped(runtime, host, tenantId),
 	};
 	return ops as unknown as Operations<S>;
 }

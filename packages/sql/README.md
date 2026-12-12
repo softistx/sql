@@ -131,7 +131,7 @@ const rows = await db.find(orders, { with: { customer: true, lines: { limit: 5 }
 rows[0]?.lines; // typed array, one SQL statement
 ```
 
-`db.loader(table, key, { scope })` batches per-request lookups, tenant-aware. See [relations](docs/relations.md).
+`db.loader(table, key, { scope })` batches per-request lookups, tenant-aware. `db.scoped(tenantId)` gives `find`, `findFirst` and `loader` that filter the tenant column of the root and of every related tenant table, and set `app.tenant` for row-level security. See [relations](docs/relations.md).
 
 ## Repositories
 

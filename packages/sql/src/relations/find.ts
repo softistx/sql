@@ -1,6 +1,6 @@
 import type { Compiled } from '../query/context';
 import { type ParamCtx, qualified, quote, tableSql } from '../query/context';
-import type { Expr } from '../query/expr';
+import { and, type Expr } from '../query/expr';
 import {
 	type RowShape,
 	Runnable,
@@ -11,7 +11,13 @@ import { refsOf } from '../query/tables';
 import type { AnyTable } from '../schema';
 import { decodeRoot, resultSchema } from './decode';
 import type { RelRecord } from './define';
-import { type EmitContext, orderSql, relationColumns, whereOf } from './emit';
+import {
+	type EmitContext,
+	orderSql,
+	relationColumns,
+	tenantOf,
+	whereOf,
+} from './emit';
 import type { FindSpec } from './spec';
 
 /** One statement that reads a table and the relations asked for, as a typed tree. */
@@ -36,9 +42,10 @@ export class FindQuery<Row> extends Runnable<Row> {
 		const ctx: EmitContext = {
 			params,
 			relationsOf: this.relationsOf,
+			tenantId: this.spec.tenantId,
 			next: () => ++n,
 		};
-		const { table, ...rest } = this.spec;
+		const { table, tenantId, ...rest } = this.spec;
 		const root = params.names.nameOf(table);
 		const columns = Object.entries(refsOf(table)).map(
 			([key, ref]) => `${qualified(ref, params)} as ${quote(key)}`,
@@ -50,7 +57,9 @@ export class FindQuery<Row> extends Runnable<Row> {
 			`select ${columns.join(', ')}`,
 			`from ${tableSql(table, params)}`,
 		];
-		const where = whereOf(rest, table);
+		const given = whereOf(rest, table);
+		const scope = tenantOf(table, tenantId);
+		const where = given && scope ? and(given, scope) : (given ?? scope);
 		if (where) parts.push(`where ${where.build(params)}`);
 		const order = orderSql(table, root, rest.orderBy);
 		if (order) parts.push(order.trim());

@@ -70,5 +70,5 @@ Limits: order columns must be `not null`; timestamptz order columns should have 
 ## Limits
 
 - The `indexes` callback of `table()` sees only the declared columns, not the option columns.
-- `createLoader` and `relational` are not wired to the scope: give them a scoped transaction executor with `scope: { column, value }`.
+- For tenant-filtered reads of relation trees use `db.scoped(tenantId)` ([relations](relations.md)). `createLoader` and `relational` are not wired to the scope: give them a scoped transaction executor with `scope: { column, value }`.
 - The update patch type is not narrowed at type level; managed keys are rejected at run time.
