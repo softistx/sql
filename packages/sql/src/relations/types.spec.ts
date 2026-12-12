@@ -1,6 +1,7 @@
 import { describe, expectTypeOf, test } from 'bun:test';
 import { recorder } from '../query/recorder';
-import type { Row } from '../schema';
+import { type Row, table, text, uuid, uuidPrimaryKey } from '../schema';
+import { relations } from './define';
 import * as fixtures from './fixtures';
 import { type customers, lines, orders, type products } from './fixtures';
 
@@ -18,7 +19,41 @@ type HasAny<T, D extends readonly 1[] = []> = 0 extends 1 & T
 						: false
 					: false;
 
-const { db } = recorder(fixtures);
+const archives = table(
+	{ id: uuidPrimaryKey(), name: text().notNull() },
+	{ softDelete: true },
+);
+const notes = table({
+	id: uuidPrimaryKey(),
+	archiveId: uuid()
+		.references(() => archives.id)
+		.notNull(),
+	productId: uuid()
+		.references(() => fixtures.products.id)
+		.notNull(),
+	maybeProductId: uuid().references(() => fixtures.products.id),
+});
+const noteRelations = relations(notes, ({ one }) => ({
+	product: one(fixtures.products, {
+		from: notes.productId,
+		to: fixtures.products.id,
+	}),
+	maybeProduct: one(fixtures.products, {
+		from: notes.maybeProductId,
+		to: fixtures.products.id,
+	}),
+	archive: one(archives, { from: notes.archiveId, to: archives.id }),
+}));
+const reverseRelations = relations(fixtures.products, ({ one }) => ({
+	note: one(notes, { from: fixtures.products.id, to: notes.productId }),
+}));
+
+const { db } = recorder({
+	...fixtures,
+	notes,
+	noteRelations,
+	reverseRelations,
+});
 
 describe('relations types (checked by bun check)', () => {
 	test('exact nested result: arrays for many, | null for a nullable FK', () => {
@@ -43,6 +78,34 @@ describe('relations types (checked by bun check)', () => {
 			F['lines'][number]['product']['tags'][number]['label']
 		>().toEqualTypeOf<string>();
 		expectTypeOf<HasAny<F>>().toEqualTypeOf<false>();
+	});
+
+	test('a one over a not-null FK to a table without soft delete is not null', () => {
+		const q = db.find(notes, { with: { product: true } });
+		expectTypeOf<(typeof q.resultType)['product']>().toEqualTypeOf<
+			Row<typeof products>
+		>();
+	});
+
+	test('a nullable FK stays | null', () => {
+		const q = db.find(notes, { with: { maybeProduct: true } });
+		expectTypeOf<(typeof q.resultType)['maybeProduct']>().toEqualTypeOf<Row<
+			typeof products
+		> | null>();
+	});
+
+	test('a not-null FK to a soft-delete table stays | null', () => {
+		const q = db.find(notes, { with: { archive: true } });
+		expectTypeOf<(typeof q.resultType)['archive']>().toEqualTypeOf<Row<
+			typeof archives
+		> | null>();
+	});
+
+	test('the reverse direction stays | null', () => {
+		const q = db.find(fixtures.products, { with: { note: true } });
+		expectTypeOf<(typeof q.resultType)['note']>().toEqualTypeOf<Row<
+			typeof notes
+		> | null>();
 	});
 
 	test('unrequested relations are absent; no with is the plain row', () => {

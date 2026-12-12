@@ -59,5 +59,5 @@ export {
 	table,
 	tableMeta,
 } from './table';
-export type { Insert, Row, Update } from './types';
+export type { Insert, PrimaryKeys, Row, Update } from './types';
 export { insertSchema, selectSchema, updateSchema } from './zod';
