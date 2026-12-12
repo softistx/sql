@@ -136,6 +136,7 @@ function snapshotTable(t: AnyTable, schema: SchemaNames): TableSnapshot {
 	const primaryKey: string[] = [];
 	const uniques: UniqueSnapshot[] = [];
 	const foreignKeys: ForeignKeySnapshot[] = [];
+	const referenceIndexes: IndexSnapshot[] = [];
 	const checks: CheckSnapshot[] = [];
 	for (const [key, ref] of Object.entries(t)) {
 		if (meta.columns[key] !== undefined) names.set(key, (ref as ColRef).dbName);
@@ -181,6 +182,16 @@ function snapshotTable(t: AnyTable, schema: SchemaNames): TableSnapshot {
 				onDelete: ref.options.onDelete ?? 'no action',
 				onUpdate: ref.options.onUpdate ?? 'no action',
 			});
+			const led =
+				column.meta.primaryKey ||
+				column.meta.unique ||
+				meta.indexes.some((ix) => ix.columns[0]?.dbName === colName);
+			if (ref.options.index !== false && !led)
+				referenceIndexes.push({
+					name: `${name}_${colName}_idx`,
+					columns: [colName],
+					unique: false,
+				});
 		}
 		if (column.meta.enumValues !== undefined) {
 			const values = column.meta.enumValues.map(quoteString).join(', ');
@@ -202,7 +213,7 @@ function snapshotTable(t: AnyTable, schema: SchemaNames): TableSnapshot {
 				: { method: ix.method }),
 		};
 	});
-	indexes.push(...searchIndexes);
+	indexes.push(...referenceIndexes, ...searchIndexes);
 	const tenantColumn =
 		meta.tenant === undefined ? undefined : names.get(meta.tenant);
 	return {

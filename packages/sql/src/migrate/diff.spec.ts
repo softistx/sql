@@ -83,7 +83,9 @@ describe('diff', () => {
 		);
 		expect(sql[0]).toContain(`check ("status" in ('open', 'paid', 'void'))`);
 		expect(sql[0]).toContain('"total" numeric not null default \'0\'');
-		expect(sql[0]).toContain('"created_at" timestamptz not null default now()');
+		expect(sql[0]).toContain(
+			'"created_at" timestamptz not null default date_trunc(\'milliseconds\', now())',
+		);
 		expect(sql).toContain(
 			'create unique index "order_headers_organization_id_number_key" on "order_headers" ("organization_id", "number")',
 		);
@@ -112,7 +114,7 @@ describe('diff', () => {
 		const steps = diffSnapshots(base, next);
 		expect(sqlOf(steps)).toEqual([
 			'alter table "items" add column "note" text not null',
-			'alter table "items" add column "at" timestamptz default now()',
+			`alter table "items" add column "at" timestamptz default date_trunc('milliseconds', now())`,
 		]);
 		expect(steps[0]?.review).toContain('without a default');
 		expect(renderSteps(steps)).toContain('-- REVIEW:');
@@ -328,5 +330,85 @@ describe('row level security', () => {
 	test('no change emits nothing', () => {
 		const a = snap([tenantTable(true)]);
 		expect(diffSnapshots(a, a)).toEqual([]);
+	});
+});
+
+describe('foreign key indexes', () => {
+	const parent = tbl('parents', { id: uuidPrimaryKey() });
+	const child = (
+		options: Parameters<typeof tbl>[2] = {},
+		refOptions: { index?: boolean } = {},
+		columns: ColumnMap = {},
+	) =>
+		tbl(
+			'children',
+			{
+				id: uuidPrimaryKey(),
+				parentId: uuid().references(() => parent.id, refOptions),
+				...columns,
+			},
+			options as TableOptions<ColumnMap>,
+		);
+	const indexNames = (t: AnyTable) =>
+		snap([parent, t])
+			.tables.find((x) => x.name === 'children')
+			?.indexes.map((i) => i.name);
+
+	test('a referencing column gets an index, created by the diff', () => {
+		expect(indexNames(child())).toEqual(['children_parent_id_idx']);
+		const steps = diffSnapshots(emptySnapshot, snap([parent, child()]));
+		expect(sqlOf(steps)).toContain(
+			'create index "children_parent_id_idx" on "children" ("parent_id")',
+		);
+		const before = snap([
+			parent,
+			tbl('children', {
+				id: uuidPrimaryKey(),
+				parentId: uuid().references(() => parent.id, { index: false }),
+			}),
+		]);
+		expect(sqlOf(diffSnapshots(before, snap([parent, child()])))).toEqual([
+			'create index "children_parent_id_idx" on "children" ("parent_id")',
+		]);
+	});
+
+	test('index: false opts out', () => {
+		expect(indexNames(child({}, { index: false }))).toEqual([]);
+	});
+
+	test('a declared index or unique starting with the column is enough', () => {
+		const led = tbl(
+			'children',
+			{
+				id: uuidPrimaryKey(),
+				parentId: uuid().references(() => parent.id),
+				rank: integer(),
+			},
+			{ indexes: (c) => [index(c.parentId, c.rank)] },
+		);
+		expect(indexNames(led)).toEqual(['children_parent_id_rank_idx']);
+		const second = tbl(
+			'children',
+			{
+				id: uuidPrimaryKey(),
+				parentId: uuid().references(() => parent.id),
+				rank: integer(),
+			},
+			{ indexes: (c) => [index(c.rank, c.parentId)] },
+		);
+		expect(indexNames(second)).toContain('children_parent_id_idx');
+		const unique = tbl('children', {
+			id: uuidPrimaryKey(),
+			parentId: uuid()
+				.unique()
+				.references(() => parent.id),
+		});
+		expect(indexNames(unique)).toEqual([]);
+		const pk = tbl('children', {
+			parentId: uuid()
+				.primaryKey()
+				.references(() => parent.id),
+		});
+		expect(indexNames(pk)).toEqual([]);
 	});
 });

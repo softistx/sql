@@ -2,7 +2,13 @@ import { describe, expectTypeOf, test } from 'bun:test';
 import type { z } from 'zod';
 import { orders, type organizations } from './fixtures';
 import type { Insert, Row, Update } from './index';
-import { insertSchema, selectSchema, updateSchema } from './index';
+import {
+	insertSchema,
+	selectSchema,
+	table,
+	updateSchema,
+	uuidPrimaryKey,
+} from './index';
 
 type HasAny<T, D extends readonly 1[] = []> = 0 extends 1 & T
 	? true
@@ -98,5 +104,23 @@ describe('inferred types (checked by bun check)', () => {
 		};
 		void missing;
 		void wrong;
+	});
+});
+
+describe('option columns', () => {
+	test('timestamps adds the two dates, actors adds the people too', () => {
+		const stamped = table({ id: uuidPrimaryKey() }, { timestamps: true });
+		type S = Row<typeof stamped>;
+		expectTypeOf<S['createdAt']>().toEqualTypeOf<Date>();
+		expectTypeOf<S['updatedAt']>().toEqualTypeOf<Date>();
+		expectTypeOf<keyof S>().toEqualTypeOf<'id' | 'createdAt' | 'updatedAt'>();
+		const acted = table({ id: uuidPrimaryKey() }, { actors: true });
+		type A = Row<typeof acted>;
+		expectTypeOf<A['createdBy']>().toEqualTypeOf<string | null>();
+		expectTypeOf<keyof A>().toEqualTypeOf<
+			'id' | 'createdAt' | 'updatedAt' | 'createdBy' | 'updatedBy'
+		>();
+		const plain = table({ id: uuidPrimaryKey() });
+		expectTypeOf<keyof Row<typeof plain>>().toEqualTypeOf<'id'>();
 	});
 });

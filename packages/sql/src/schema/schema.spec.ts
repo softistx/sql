@@ -4,6 +4,7 @@ import {
 	insertSchema,
 	metaOf,
 	nameTables,
+	now,
 	selectSchema,
 	table,
 	text,
@@ -153,5 +154,34 @@ describe('table naming from the schema', () => {
 		const before = Object.keys(accounts);
 		nameTables({ accounts });
 		expect(Object.keys(accounts)).toEqual(before);
+	});
+});
+
+describe('timestamps and now()', () => {
+	test('timestamps adds createdAt and updatedAt only; actors implies them', () => {
+		const stamped = table({ id: uuidPrimaryKey() }, { timestamps: true });
+		expect(Object.keys(metaOf(stamped).columns)).toEqual([
+			'id',
+			'createdAt',
+			'updatedAt',
+		]);
+		expect(metaOf(stamped).timestamps).toBe(true);
+		expect(metaOf(stamped).actors).toBe(false);
+		const acted = table({ id: uuidPrimaryKey() }, { actors: true });
+		expect(Object.keys(metaOf(acted).columns)).toEqual([
+			'id',
+			'createdAt',
+			'updatedAt',
+			'createdBy',
+			'updatedBy',
+		]);
+		expect(metaOf(acted).timestamps).toBe(true);
+		const plain = table({ id: uuidPrimaryKey() });
+		expect(Object.keys(metaOf(plain).columns)).toEqual(['id']);
+		expect(metaOf(plain).timestamps).toBe(false);
+	});
+
+	test('now() truncates to the millisecond', () => {
+		expect(now().text).toBe(`date_trunc('milliseconds', now())`);
 	});
 });
