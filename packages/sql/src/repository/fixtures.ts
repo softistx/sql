@@ -29,3 +29,23 @@ export const notes = table({
 
 /** The role specs connect as: not a superuser and not the owner, so policies apply. */
 export const APP_ROLE = 'sql_app';
+
+/** Tables without a tenant: a repository on them needs no `set_config`. */
+export const folders = table(
+	{
+		id: uuidPrimaryKey(),
+		name: text().notNull(),
+	},
+	{ softDelete: true, version: true },
+);
+
+export const files = table(
+	{
+		id: uuidPrimaryKey(),
+		folderId: uuid()
+			.references(() => folders.id, { onDelete: 'cascade' })
+			.notNull(),
+		name: text().notNull(),
+	},
+	{ softDelete: true },
+);
