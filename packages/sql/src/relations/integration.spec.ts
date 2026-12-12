@@ -1,9 +1,8 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDb } from '../connection/db';
-import { requireDatabase, testUrl } from '../connection/test-database';
-import { relational } from './find';
-import { customers, lines, orders, products, registry } from './fixtures';
-import { createLoader } from './loader';
+import { requireDatabase, testUrl } from '../testing';
+import * as fixtures from './fixtures';
+import { customers, lines, orders, products } from './fixtures';
 
 const available = await requireDatabase('relations specs');
 
@@ -13,8 +12,7 @@ const tables =
 	'product_tags, tags, line_items, order_headers, products, customers';
 
 describe.skipIf(!available)('relations (PostgreSQL)', () => {
-	const db = createDb(testUrl);
-	const r = relational(db, registry);
+	const db = createDb({ url: testUrl, schema: fixtures });
 
 	beforeAll(async () => {
 		await db.query(`drop table if exists ${tables}`);
@@ -65,9 +63,8 @@ describe.skipIf(!available)('relations (PostgreSQL)', () => {
 	});
 
 	test('a three-level tree in one statement, typed and decoded', async () => {
-		const rows = await r.find(
-			orders,
-			{
+		const rows = await db
+			.find(orders, {
 				orderBy: { number: 'asc' },
 				with: {
 					customer: true,
@@ -76,9 +73,8 @@ describe.skipIf(!available)('relations (PostgreSQL)', () => {
 						with: { product: { with: { parent: true, tags: true } } },
 					},
 				},
-			},
-			{ validate: true },
-		);
+			})
+			.all({ validate: true });
 		expect(rows).toHaveLength(2);
 		const [a, b] = rows;
 		expect(a?.customer?.name).toBe('Ada');
@@ -96,7 +92,7 @@ describe.skipIf(!available)('relations (PostgreSQL)', () => {
 	});
 
 	test('where and limit inside a relation; findFirst', async () => {
-		const one = await r.findFirst(products, {
+		const one = await db.findFirst(products, {
 			orderBy: { name: 'asc' },
 			with: { lines: { limit: 1 } },
 		});
@@ -104,14 +100,14 @@ describe.skipIf(!available)('relations (PostgreSQL)', () => {
 	});
 
 	test('the batch loader reads once and sees tenant-scoped rows only', async () => {
-		const loader = createLoader(db, lines, lines.orderId);
+		const loader = db.loader(lines, lines.orderId);
 		const [x, y] = await Promise.all([
 			loader.loadAll(id(10)),
 			loader.loadAll(id(11)),
 		]);
 		expect(x).toHaveLength(2);
 		expect(y).toEqual([]);
-		const scoped = createLoader(db, customers, customers.id, {
+		const scoped = db.loader(customers, customers.id, {
 			scope: { column: customers.name, value: 'Nobody' },
 		});
 		expect(await scoped.load(id(1))).toBeUndefined();
@@ -119,7 +115,7 @@ describe.skipIf(!available)('relations (PostgreSQL)', () => {
 
 	test('works inside a transaction', async () => {
 		await db.transaction(async (tx) => {
-			const rows = await relational(tx, registry).find(customers, {
+			const rows = await tx.find(customers, {
 				with: { orders: true },
 			});
 			expect(rows[0]?.orders).toHaveLength(1);

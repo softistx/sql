@@ -1,15 +1,15 @@
 export { InvalidCursorError, ScopeError } from './errors';
-export { Repository, repository } from './repository';
+export { Repository } from './repository';
 export type {
 	Connection,
 	ConnectionOptions,
 	Edge,
+	ManagedKey,
 	PageInfo,
 	ReadOptions,
 	RepoFindOptions,
 	RepoInsert,
 	RepoOrderBy,
-	RepositoryOptions,
 	RepoUpdate,
 	TenantOf,
 	UpdateOptions,

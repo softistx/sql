@@ -1,5 +1,7 @@
 # Connection, transactions and errors
 
+> The guides are being rewritten for the db-first API (`db.select`, `db.find`, tables named by their schema export; #13). Where an example here still shows `.run(executor)`, a table name argument or `relational`, read the README.
+
 `createDb` opens a pool over `Bun.SQL`. PostgreSQL 17+ only.
 
 ```ts

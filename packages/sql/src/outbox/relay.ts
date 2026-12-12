@@ -1,6 +1,8 @@
 import { SQL } from 'bun';
 import type { Db } from '../connection';
-import { DEFAULT_CHANNEL } from './table';
+import { quote } from '../query/context';
+import type { SchemaShape } from '../query/identity';
+import { DEFAULT_CHANNEL, outbox } from './table';
 
 /** One claimed row, as the port receives it. */
 export interface OutboxRecord {
@@ -34,7 +36,7 @@ export function pgListener(url: string): Listener {
 }
 
 export interface OutboxRelayOptions {
-	readonly db: Db;
+	readonly db: Db<SchemaShape>;
 	readonly port: OutboxPort;
 	/** Wakes the relay on NOTIFY, e.g. `pgListener(url)`. Without it the relay only polls. */
 	readonly listener?: Listener;
@@ -95,8 +97,9 @@ export function createOutboxRelay(options: OutboxRelayOptions): OutboxRelay {
 	/** One transaction: claim a batch, forward each row, mark it. Returns rows sent. */
 	const cycle = async (): Promise<{ claimed: number; sent: number }> =>
 		db.transaction(async (tx) => {
+			const table = quote(tx.names.nameOf(outbox));
 			const rows = await tx.query<Row>(
-				`select id, topic, key, payload, attempts from outbox
+				`select id, topic, key, payload, attempts from ${table}
 				 where sent_at is null and failed_at is null and available_at <= now()
 				 order by created_at, id
 				 limit $1
@@ -117,7 +120,7 @@ export function createOutboxRelay(options: OutboxRelayOptions): OutboxRelay {
 				};
 				try {
 					await port.send(record);
-					await tx.query('update outbox set sent_at = now() where id = $1', [
+					await tx.query(`update ${table} set sent_at = now() where id = $1`, [
 						row.id,
 					]);
 					sent++;
@@ -128,13 +131,13 @@ export function createOutboxRelay(options: OutboxRelayOptions): OutboxRelay {
 						error instanceof Error ? error.message : String(error);
 					if (attempts >= maxAttempts) {
 						await tx.query(
-							'update outbox set attempts = $2, failed_at = now(), last_error = $3 where id = $1',
+							`update ${table} set attempts = $2, failed_at = now(), last_error = $3 where id = $1`,
 							[row.id, attempts, message],
 						);
 					} else {
 						const delay = Math.min(maxMs, baseMs * 2 ** (attempts - 1));
 						await tx.query(
-							`update outbox set attempts = $2, last_error = $3,
+							`update ${table} set attempts = $2, last_error = $3,
 							 available_at = now() + ($4::int * interval '1 millisecond') where id = $1`,
 							[row.id, attempts, message, delay],
 						);

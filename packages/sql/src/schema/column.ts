@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { type ColumnDefault, SqlExpression, uuidv7 } from './defaults';
 import type { SearchConfig, SearchSpec } from './search';
+import type { AnyTable } from './table';
 
 export type ReferentialAction =
 	| 'cascade'
@@ -14,26 +15,33 @@ export interface ForeignKeyOptions {
 	readonly onUpdate?: ReferentialAction;
 }
 
-/** A reference to a column of a table: its table, key, database names and type. */
+/**
+ * A reference to a column of a table. `C` is the column map of its table: the
+ * type identity of a table (two tables declared with identical column maps
+ * share one identity). At run time it holds the table object it belongs to,
+ * and an alias when a relation query re-points it at a subquery.
+ */
 export class ColRef<
-	N extends string = string,
+	C = unknown,
 	K extends string = string,
 	T = unknown,
 	Nn extends boolean = boolean,
 > {
-	declare readonly phantom: { readonly type: T; readonly notNull: Nn };
+	declare readonly phantom: {
+		readonly type: T;
+		readonly notNull: Nn;
+		readonly table: C;
+	};
 	constructor(
-		readonly tableName: N,
+		/** The table object the column belongs to. */
+		readonly table: AnyTable,
 		readonly key: K,
-		readonly dbTable: string,
 		readonly dbName: string,
 		/** Set on a generated search vector: the configuration `matches` and `rank` use. */
 		readonly search: SearchConfig | undefined = undefined,
+		/** A query alias standing in for the table name. */
+		readonly alias: string | undefined = undefined,
 	) {}
-	/** The qualified, quoted name: `"orders"."total"`. */
-	get qualified(): string {
-		return `"${this.dbTable}"."${this.dbName}"`;
-	}
 }
 
 export interface ColumnMeta<T> {
@@ -111,7 +119,7 @@ export class Column<
 
 	/** A foreign key to another table's column of the same type. */
 	references(
-		target: () => ColRef<string, string, T, boolean>,
+		target: () => ColRef<unknown, string, T, boolean>,
 		options: ForeignKeyOptions = {},
 	): Column<T, Nn, Hd, Pk, Gn> {
 		return new Column(this.zod, this.with({ references: { target, options } }));

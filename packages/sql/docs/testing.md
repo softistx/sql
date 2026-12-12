@@ -1,5 +1,7 @@
 # Testing against PostgreSQL
 
+> The guides are being rewritten for the db-first API (`db.select`, `db.find`, tables named by their schema export; #13). Where an example here still shows `.run(executor)`, a table name argument or `relational`, read the README.
+
 `@softistx/sql/testing` gives each spec file its own ephemeral database, cloned from a template that is built once. Nothing is mocked: specs run the real driver, the real constraints and the real row validation.
 
 ```ts

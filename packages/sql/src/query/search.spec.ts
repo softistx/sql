@@ -1,16 +1,18 @@
 import { describe, expect, test } from 'bun:test';
 import { diffSnapshots, renderSteps } from '../migrate/diff';
 import { emptySnapshot, snapshotOf } from '../migrate/snapshot';
-import { type Insert, insertSchema, updateSchema } from '../schema';
+import { type Insert, insertSchema, nameTables, updateSchema } from '../schema';
 import { createTestDatabases } from '../testing';
-import { insert } from './mutate';
+import { recorder } from './recorder';
 import { matches, rank } from './search';
+import * as fixtures from './search.fixtures';
 import { articles, plain } from './search.fixtures';
-import { select } from './select';
+
+const { db } = recorder(fixtures);
 
 describe('full-text search (SQL)', () => {
 	test('the generated column and its GIN index are in the migration', () => {
-		const steps = diffSnapshots(emptySnapshot, snapshotOf([articles]));
+		const steps = diffSnapshots(emptySnapshot, snapshotOf({ articles }));
 		const sql = steps.map((s) => s.sql);
 		expect(sql[0]).toBe('create extension if not exists unaccent');
 		expect(sql[1]).toContain('create or replace function "softistx_unaccent"');
@@ -28,15 +30,15 @@ describe('full-text search (SQL)', () => {
 	});
 
 	test('no unaccent: no extension step', () => {
-		const sql = diffSnapshots(emptySnapshot, snapshotOf([plain])).map(
+		const sql = diffSnapshots(emptySnapshot, snapshotOf({ plain })).map(
 			(s) => s.sql,
 		);
 		expect(sql.some((s) => s.includes('unaccent'))).toBe(false);
-		expect(snapshotOf([plain]).features).toBeUndefined();
+		expect(snapshotOf({ plain }).features).toBeUndefined();
 	});
 
 	test('adding a vector to an existing table, and changing its sources', () => {
-		const before = snapshotOf([articles]);
+		const before = snapshotOf({ articles });
 		const changed = JSON.parse(JSON.stringify(before)) as typeof before;
 		const col = changed.tables[0]?.columns.find((c) => c.name === 'search');
 		if (!col) throw new Error('missing');
@@ -54,10 +56,11 @@ describe('full-text search (SQL)', () => {
 	});
 
 	test('matches and rank use the declared language and accent folding', () => {
-		const q = select({
-			title: articles.title,
-			score: rank(articles.search, 'thé vert'),
-		})
+		const q = db
+			.select({
+				title: articles.title,
+				score: rank(articles.search, 'thé vert'),
+			})
 			.from(articles)
 			.search(articles.search, 'thé vert');
 		const { text, params } = q.toSQL();
@@ -69,7 +72,8 @@ describe('full-text search (SQL)', () => {
 		);
 		expect(params).toEqual(['thé vert', 'thé vert', 'thé vert']);
 		expect(
-			select({ x: articles.title })
+			db
+				.select({ x: articles.title })
 				.from(articles)
 				.search(articles.search, 'a', { rank: false })
 				.toSQL().text,
@@ -78,20 +82,23 @@ describe('full-text search (SQL)', () => {
 
 	test('a column that is not a search vector is refused', () => {
 		expect(() =>
-			matches(articles.title, 'x').build({ push: () => '$1' } as never),
+			matches(articles.title, 'x').build({
+				push: () => '$1',
+				names: nameTables(fixtures),
+			} as never),
 		).toThrow('not a searchVector()');
 	});
 
 	test('a source that is not a column is refused when the table is declared', async () => {
 		const { table, text, searchVector } = await import('../schema');
 		expect(() =>
-			table('bad', {
+			table({
 				a: text(),
 				s: searchVector({ from: ['nope'], language: 'simple' }),
 			}),
 		).toThrow('not a column');
 		expect(() =>
-			table('bad', {
+			table({
 				a: text(),
 				s: searchVector({ from: ['a'], language: "x'; drop" }),
 			}),
@@ -110,63 +117,59 @@ describe('full-text search (SQL)', () => {
 	});
 });
 
-const dbs = await createTestDatabases({ schema: [articles, plain] });
+const dbs = await createTestDatabases({ schema: fixtures });
 
 describe.skipIf(!dbs.available)('full-text search (PostgreSQL)', () => {
 	const t = dbs.useTestDb();
 
 	test('finds accented, stemmed text and ranks title matches first', async () => {
-		await insert(articles)
-			.values([
-				{ title: 'Le thé vert', body: 'une boisson chaude' },
-				{ title: 'Café', body: 'on préfère parfois le the vert au matin' },
-				{ title: 'Jardin', body: 'des roses et des arbres' },
-			])
-			.run(t.db);
-		const rows = await select({
-			title: articles.title,
-			score: rank(articles.search, 'THE vert'),
-		})
+		await t.db.insert(articles).values([
+			{ title: 'Le thé vert', body: 'une boisson chaude' },
+			{ title: 'Café', body: 'on préfère parfois le the vert au matin' },
+			{ title: 'Jardin', body: 'des roses et des arbres' },
+		]);
+		const rows = await t.db
+			.select({
+				title: articles.title,
+				score: rank(articles.search, 'THE vert'),
+			})
 			.from(articles)
-			.search(articles.search, 'THE vert')
-			.run(t.db);
+			.search(articles.search, 'THE vert');
 		expect(rows.map((r) => r.title)).toEqual(['Le thé vert', 'Café']);
 		expect(rows[0]?.score).toBeGreaterThan(rows[1]?.score ?? 0);
 
-		const stem = await select({ title: articles.title })
+		const stem = await t.db
+			.select({ title: articles.title })
 			.from(articles)
-			.search(articles.search, 'arbre')
-			.run(t.db);
+			.search(articles.search, 'arbre');
 		expect(stem).toEqual([{ title: 'Jardin' }]);
 
-		const excluded = await select({ title: articles.title })
+		const excluded = await t.db
+			.select({ title: articles.title })
 			.from(articles)
-			.search(articles.search, 'vert -café')
-			.run(t.db);
+			.search(articles.search, 'vert -café');
 		expect(excluded).toEqual([{ title: 'Le thé vert' }]);
 	});
 
 	test('the vector follows updates and a plain vector needs no extension', async () => {
-		await insert(plain)
-			.values([{ title: 'Hello World' }])
-			.run(t.db);
-		const hit = await select({ title: plain.title })
+		await t.db.insert(plain).values([{ title: 'Hello World' }]);
+		const hit = await t.db
+			.select({ title: plain.title })
 			.from(plain)
-			.where(matches(plain.search, 'world'))
-			.run(t.db);
+			.where(matches(plain.search, 'world'));
 		expect(hit).toEqual([{ title: 'Hello World' }]);
 		await t.db.query(
 			`update articles set title = 'Océan' where title = 'Jardin'`,
 		);
-		const moved = await select({ title: articles.title })
+		const moved = await t.db
+			.select({ title: articles.title })
 			.from(articles)
-			.search(articles.search, 'ocean')
-			.run(t.db);
+			.search(articles.search, 'ocean');
 		expect(moved).toEqual([{ title: 'Océan' }]);
-		const syntax = await select({ title: articles.title })
+		const syntax = await t.db
+			.select({ title: articles.title })
 			.from(articles)
-			.search(articles.search, `"unclosed (or`)
-			.run(t.db);
+			.search(articles.search, `"unclosed (or`);
 		expect(Array.isArray(syntax)).toBe(true);
 	});
 });

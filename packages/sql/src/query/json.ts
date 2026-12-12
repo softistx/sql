@@ -1,9 +1,9 @@
 import { z } from 'zod';
 import type { ColRef } from '../schema';
-import type { ParamCtx } from './context';
+import { type ParamCtx, qualified } from './context';
 import { Computed } from './expr';
 
-type JsonCol<T> = ColRef<string, string, T, boolean>;
+type JsonCol<T> = ColRef<unknown, string, T, boolean>;
 type Obj<T> = NonNullable<T>;
 type Key<T> = keyof Obj<T> & (string | number);
 type DeepPartial<T> = T extends readonly (infer U)[]
@@ -57,7 +57,7 @@ export function jsonGet<T, K extends Key<T>>(
 	key: K,
 ): Computed<Obj<T>[K] | null> {
 	return new Computed(
-		() => `${column.qualified} -> ${keyLiteral(key)}`,
+		(ctx) => `${qualified(column, ctx)} -> ${keyLiteral(key)}`,
 		(columnSchema) => pathSchema(columnSchema(column), [key]).nullable(),
 	);
 }
@@ -68,7 +68,7 @@ export function jsonText<T>(
 	key: Key<T>,
 ): Computed<string | null> {
 	return new Computed(
-		() => `${column.qualified} ->> ${keyLiteral(key)}`,
+		(ctx) => `${qualified(column, ctx)} ->> ${keyLiteral(key)}`,
 		() => z.string().nullable(),
 	);
 }
@@ -92,7 +92,7 @@ export function jsonPath(
 	path: readonly (string | number)[],
 ): Computed<unknown> {
 	return new Computed(
-		() => `${column.qualified} #> ${pathLiteral(path)}`,
+		(ctx) => `${qualified(column, ctx)} #> ${pathLiteral(path)}`,
 		(columnSchema) => pathSchema(columnSchema(column), path).nullable(),
 	);
 }
@@ -103,7 +103,7 @@ export function jsonPathText<T>(
 	path: readonly [Key<T>, ...(string | number)[]],
 ): Computed<string | null> {
 	return new Computed(
-		() => `${column.qualified} #>> ${pathLiteral(path)}`,
+		(ctx) => `${qualified(column, ctx)} #>> ${pathLiteral(path)}`,
 		() => z.string().nullable(),
 	);
 }
@@ -114,7 +114,7 @@ export function jsonContains<T>(
 	value: DeepPartial<Obj<T>>,
 ): Computed<boolean> {
 	return new Computed(
-		(ctx) => `${column.qualified} @> ${asJson(value, ctx)}`,
+		(ctx) => `${qualified(column, ctx)} @> ${asJson(value, ctx)}`,
 		() => z.boolean(),
 	);
 }
@@ -125,7 +125,7 @@ export function jsonContainedBy<T>(
 	value: Obj<T>,
 ): Computed<boolean> {
 	return new Computed(
-		(ctx) => `${column.qualified} <@ ${asJson(value, ctx)}`,
+		(ctx) => `${qualified(column, ctx)} <@ ${asJson(value, ctx)}`,
 		() => z.boolean(),
 	);
 }
@@ -136,7 +136,7 @@ export function jsonHasKey<T>(
 	key: keyof Obj<T> & string,
 ): Computed<boolean> {
 	return new Computed(
-		() => `jsonb_exists(${column.qualified}, ${literal(key)})`,
+		(ctx) => `jsonb_exists(${qualified(column, ctx)}, ${literal(key)})`,
 		() => z.boolean(),
 	);
 }
@@ -150,7 +150,7 @@ export function jsonHasAnyKey<T>(
 	keys: readonly (keyof Obj<T> & string)[],
 ): Computed<boolean> {
 	return new Computed(
-		() => `jsonb_exists_any(${column.qualified}, ${keyArray(keys)})`,
+		(ctx) => `jsonb_exists_any(${qualified(column, ctx)}, ${keyArray(keys)})`,
 		() => z.boolean(),
 	);
 }
@@ -161,7 +161,7 @@ export function jsonHasAllKeys<T>(
 	keys: readonly (keyof Obj<T> & string)[],
 ): Computed<boolean> {
 	return new Computed(
-		() => `jsonb_exists_all(${column.qualified}, ${keyArray(keys)})`,
+		(ctx) => `jsonb_exists_all(${qualified(column, ctx)}, ${keyArray(keys)})`,
 		() => z.boolean(),
 	);
 }

@@ -4,6 +4,7 @@ import {
 	type Buildable,
 	type Compiled,
 	compile,
+	type Names,
 	type ParamCtx,
 } from './context';
 
@@ -48,16 +49,27 @@ export interface RowShape {
 	schema?(): z.ZodType | undefined;
 }
 
+/** What a built statement runs on: an executor and the names of the db's schema. */
+export interface Runtime {
+	readonly executor: Executor;
+	readonly names: Names;
+	/** Overrides the row validation default for this db. */
+	readonly validate?: boolean | undefined;
+}
+
 export async function runRows(
 	source: Buildable,
 	shape: RowShape,
-	executor: Executor,
+	runtime: Runtime,
 	options?: RunOptions,
 ): Promise<Record<string, unknown>[]> {
-	const { text, params } = compile(source);
-	const raw = await executor.query<Record<string, unknown>>(text, params);
+	const { text, params } = compile(source, runtime.names);
+	const raw = await runtime.executor.query<Record<string, unknown>>(
+		text,
+		params,
+	);
 	const rows = Array.from(raw, (row) => shape.decode?.(row) ?? row);
-	if (shouldValidate(options)) {
+	if (shouldValidate({ validate: options?.validate ?? runtime.validate })) {
 		const schema = shape.schema?.();
 		if (schema) {
 			rows.forEach((row, index) => {
@@ -71,35 +83,44 @@ export async function runRows(
 	return rows;
 }
 
-/** A statement that returns rows of type `R`. */
-export abstract class Runnable<R> implements Buildable {
+/**
+ * A statement bound to its db or transaction. Awaiting it runs it and gives
+ * its rows; `.all()` and `.first()` say it explicitly; `toSQL()` inspects it.
+ */
+export abstract class Runnable<R> implements Buildable, PromiseLike<R[]> {
 	declare readonly resultType: R;
+	protected constructor(protected readonly runtime: Runtime) {}
 	abstract build(ctx: ParamCtx): string;
 	protected abstract shape(): RowShape;
 
 	toSQL(): Compiled {
-		return compile(this);
+		return compile(this, this.runtime.names);
 	}
 
-	async run(executor: Executor, options?: RunOptions): Promise<R[]> {
-		return (await runRows(this, this.shape(), executor, options)) as R[];
+	async all(options?: RunOptions): Promise<R[]> {
+		return (await runRows(this, this.shape(), this.runtime, options)) as R[];
 	}
 
-	async first(
-		executor: Executor,
-		options?: RunOptions,
-	): Promise<R | undefined> {
-		return (await this.run(executor, options))[0];
+	async first(options?: RunOptions): Promise<R | undefined> {
+		return (await this.all(options))[0];
+	}
+
+	// biome-ignore lint/suspicious/noThenProperty: builders are thenable on purpose: awaiting one runs it
+	then<A = R[], B = never>(
+		onFulfilled?: ((value: R[]) => A | PromiseLike<A>) | null,
+		onRejected?: ((reason: unknown) => B | PromiseLike<B>) | null,
+	): Promise<A | B> {
+		return this.all().then(onFulfilled, onRejected);
 	}
 }
 
 /** Runs a statement that returns no rows: the number of rows it affected. */
 export async function runCount(
 	source: Buildable,
-	executor: Executor,
+	runtime: Runtime,
 ): Promise<{ count: number }> {
-	const { text, params } = compile(source);
+	const { text, params } = compile(source, runtime.names);
 	const result: { length: number; count?: number | null } =
-		await executor.query(text, params);
+		await runtime.executor.query(text, params);
 	return { count: result.count ?? result.length };
 }

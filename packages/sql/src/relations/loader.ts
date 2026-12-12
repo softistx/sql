@@ -1,12 +1,9 @@
-import type { Executor } from '../connection/types';
-import { and, eq, inArray } from '../query/expr';
-import { select } from '../query/select';
-import type { AnyTable, ColRef, Row } from '../schema';
-import { metaOf } from '../schema';
+import { and, type Expr, eq, inArray } from '../query/expr';
+import type { ColRef } from '../schema';
 
 export interface LoaderScope<V = unknown> {
 	/** The tenant column of the table. */
-	readonly column: ColRef<string, string, V, boolean>;
+	readonly column: ColRef<unknown, string, V, boolean>;
 	/** The tenant of this request, or a function that reads it when a lookup happens. */
 	readonly value: V | (() => V);
 }
@@ -39,16 +36,14 @@ interface Batch<R> {
  * the cache key and of the statement, so two scopes never share a result. Create
  * one per request, never share it across requests.
  */
-export function createLoader<T extends AnyTable, V, S = never>(
-	executor: Executor,
-	table: T,
-	key: ColRef<string, string, V, boolean>,
+export function createLoader<R, V, S = never>(
+	fetch: (where: Expr) => Promise<unknown[]>,
+	key: ColRef<unknown, string, V, boolean>,
 	options: LoaderOptions<S> = {},
-): Loader<Row<T>, V> {
-	const cache = new Map<string, Promise<Row<T>[]>>();
-	const batches = new Map<string, Batch<Row<T>>>();
+): Loader<R, V> {
+	const cache = new Map<string, Promise<R[]>>();
+	const batches = new Map<string, Batch<R>>();
 	const scope = options.scope;
-	const name = metaOf(table).name;
 
 	const scopeValue = (): unknown => {
 		if (!scope) return undefined;
@@ -56,27 +51,24 @@ export function createLoader<T extends AnyTable, V, S = never>(
 		return typeof v === 'function' ? (v as () => unknown)() : v;
 	};
 
-	async function dispatch(scopeKey: string, batch: Batch<Row<T>>) {
+	async function dispatch(scopeKey: string, batch: Batch<R>) {
 		batches.delete(scopeKey);
 		try {
 			const keys = [...batch.keys.values()];
 			let where = inArray(
-				key as ColRef<string, string, unknown, boolean>,
+				key as ColRef<unknown, string, unknown, boolean>,
 				keys,
 			);
 			if (scope)
 				where = and(
 					where,
 					eq(
-						scope.column as ColRef<string, string, unknown, boolean>,
+						scope.column as ColRef<unknown, string, unknown, boolean>,
 						batch.scopeValue,
 					),
 				);
-			const rows = (await select()
-				.from(table)
-				.where(where)
-				.run(executor)) as Row<T>[];
-			const grouped = new Map<string, Row<T>[]>();
+			const rows = (await fetch(where)) as R[];
+			const grouped = new Map<string, R[]>();
 			for (const row of rows) {
 				const k = norm((row as Record<string, unknown>)[key.key]);
 				grouped.set(k, [...(grouped.get(k) ?? []), row]);
@@ -89,17 +81,17 @@ export function createLoader<T extends AnyTable, V, S = never>(
 		}
 	}
 
-	function lookup(value: V): Promise<Row<T>[]> {
+	function lookup(value: V): Promise<R[]> {
 		const sv = scopeValue();
 		const k = norm(value);
 		const scopeKey = scope ? norm(sv) : '';
-		const cacheKey = `${name}|${scopeKey}|${k}`;
+		const cacheKey = `${scopeKey}|${k}`;
 		const cached = cache.get(cacheKey);
 		if (cached) return cached;
-		const pending = new Promise<Row<T>[]>((resolve, reject) => {
+		const pending = new Promise<R[]>((resolve, reject) => {
 			let batch = batches.get(scopeKey);
 			if (!batch) {
-				const created: Batch<Row<T>> = {
+				const created: Batch<R> = {
 					scopeValue: sv,
 					keys: new Map(),
 					waiting: new Map(),

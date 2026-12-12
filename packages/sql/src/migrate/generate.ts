@@ -1,6 +1,6 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { type AnyTable, tableMeta } from '../schema';
+import { nameTables, type SchemaObject } from '../schema';
 import {
 	type DiffOptions,
 	diffSnapshots,
@@ -17,16 +17,12 @@ import {
 
 export const SNAPSHOT_FILE = 'snapshot.json';
 
-const isTable = (value: unknown): value is AnyTable =>
-	typeof value === 'object' && value !== null && tableMeta in value;
-
-/** Imports a schema module and returns every table it exports. */
-export async function loadTables(modulePath: string): Promise<AnyTable[]> {
-	const mod = (await import(resolve(modulePath))) as Record<string, unknown>;
-	const tables = Object.values(mod).filter(isTable);
-	if (tables.length === 0)
+/** Imports a schema module and returns its exports (tables and relation sets). */
+export async function loadSchema(modulePath: string): Promise<SchemaObject> {
+	const mod = (await import(resolve(modulePath))) as SchemaObject;
+	if (nameTables(mod).entries().length === 0)
 		throw new Error(`No table exported by ${modulePath}.`);
-	return tables;
+	return mod;
 }
 
 export async function readSnapshot(dir: string): Promise<Snapshot> {
@@ -40,7 +36,7 @@ export async function readSnapshot(dir: string): Promise<Snapshot> {
 }
 
 export interface GenerateOptions extends DiffOptions {
-	readonly tables: readonly AnyTable[];
+	readonly schema: SchemaObject;
 	readonly out: string;
 	readonly name?: string;
 	readonly allowDestructive?: boolean;
@@ -71,7 +67,7 @@ export async function generateMigration(
 	options: GenerateOptions,
 ): Promise<GenerateResult> {
 	const prev = await readSnapshot(options.out);
-	const next = snapshotOf(options.tables);
+	const next = snapshotOf(options.schema);
 	const steps = diffSnapshots(prev, next, options);
 	if (steps.length === 0) return { steps, file: undefined };
 	await mkdir(options.out, { recursive: true });
@@ -93,10 +89,10 @@ export interface CheckResult {
 
 /** Compares the schema with the last snapshot: drift means a migration is missing. */
 export async function checkMigrations(options: {
-	readonly tables: readonly AnyTable[];
+	readonly schema: SchemaObject;
 	readonly out: string;
 }): Promise<CheckResult> {
 	const prev = await readSnapshot(options.out);
-	const steps = diffSnapshots(prev, snapshotOf(options.tables));
+	const steps = diffSnapshots(prev, snapshotOf(options.schema));
 	return { drift: steps.length > 0, steps };
 }

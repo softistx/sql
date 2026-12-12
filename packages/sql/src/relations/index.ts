@@ -1,11 +1,9 @@
 export {
 	type AnyRel,
-	defineRelations,
 	Many,
 	type ManyOptions as ManyRelationOptions,
 	One,
 	type OneOptions as OneRelationOptions,
-	type Registry,
 	type RelationBuilders,
 	type RelationDef,
 	type RelationSet,
@@ -13,12 +11,11 @@ export {
 	relations,
 	type Through,
 } from './define';
-export { FindQuery, type Relational, relational } from './find';
-export {
-	createLoader,
-	type Loader,
-	type LoaderOptions,
-	type LoaderScope,
+export { FindFirst, FindQuery } from './find';
+export type {
+	Loader,
+	LoaderOptions,
+	LoaderScope,
 } from './loader';
 export type {
 	CheckWith,

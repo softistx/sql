@@ -30,6 +30,14 @@ export {
 	index,
 	unique,
 } from './indexes';
+export {
+	describeTable,
+	nameTables,
+	type RelationSetLike,
+	relationSetTag,
+	type SchemaNames,
+	type SchemaObject,
+} from './names';
 export { toSnakeCase } from './naming';
 export type {
 	SearchConfig,
@@ -42,6 +50,7 @@ export {
 	type ColumnMap,
 	type ColumnRefs,
 	type ColumnsOf,
+	inlineTable,
 	metaOf,
 	type OptionColumns,
 	type Table,

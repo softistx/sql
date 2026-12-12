@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { ColRef } from '../schema';
-import { type Buildable, type ParamCtx, quote } from './context';
+import { type Buildable, type ParamCtx, qualified, quote } from './context';
 
 /** A piece of SQL: a condition, an aggregate, a raw fragment. */
 export abstract class Expr implements Buildable {
@@ -28,9 +28,9 @@ export class Agg<T = unknown> extends Expr {
 	) {
 		super();
 	}
-	build(): string {
+	build(ctx: ParamCtx): string {
 		const inner = this.arg
-			? `${this.distinct ? 'distinct ' : ''}${this.arg.qualified}`
+			? `${this.distinct ? 'distinct ' : ''}${qualified(this.arg, ctx)}`
 			: '*';
 		const call = `${this.kind}(${inner})`;
 		if (this.kind === 'count') return `${call}::int`;
@@ -71,14 +71,14 @@ export interface Typed<T> {
 }
 
 /** A value, or a column or aggregate of the same type. */
-export type Operand<T> = T | ColRef<string, string, T, boolean> | Agg<T>;
+export type Operand<T> = T | ColRef<unknown, string, T, boolean> | Agg<T>;
 
 /** A source of SQL used as a subquery. */
 export type Subquery = Buildable;
 
 /** Writes an operand: a column, an expression or a bound parameter. */
 export function operand(value: unknown, ctx: ParamCtx): string {
-	if (value instanceof ColRef) return value.qualified;
+	if (value instanceof ColRef) return qualified(value, ctx);
 	if (value instanceof Expr) return value.build(ctx);
 	return ctx.push(value);
 }
@@ -191,15 +191,15 @@ export const countDistinct = (column: ColRef): Agg<number> =>
 	new Agg('count', column, true);
 /** Sums as exact decimal text (`numeric`), `null` over no rows. */
 export const sum = (
-	column: ColRef<string, string, number | bigint | string | null, boolean>,
+	column: ColRef<unknown, string, number | bigint | string | null, boolean>,
 ): Agg<string | null> => new Agg('sum', column, false);
 /** Averages as exact decimal text (`numeric`), `null` over no rows. */
 export const avg = (
-	column: ColRef<string, string, number | bigint | string | null, boolean>,
+	column: ColRef<unknown, string, number | bigint | string | null, boolean>,
 ): Agg<string | null> => new Agg('avg', column, false);
 export const min = <T>(
-	column: ColRef<string, string, T, boolean>,
+	column: ColRef<unknown, string, T, boolean>,
 ): Agg<T | null> => new Agg('min', column, false);
 export const max = <T>(
-	column: ColRef<string, string, T, boolean>,
+	column: ColRef<unknown, string, T, boolean>,
 ): Agg<T | null> => new Agg('max', column, false);

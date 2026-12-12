@@ -1,5 +1,4 @@
 import { describe, expect, test } from 'bun:test';
-import type { Executor } from '../connection/types';
 import {
 	and,
 	avg,
@@ -7,7 +6,6 @@ import {
 	count,
 	countDistinct,
 	cte,
-	deleteFrom,
 	eq,
 	excluded,
 	exists,
@@ -15,7 +13,6 @@ import {
 	gte,
 	ilike,
 	inArray,
-	insert,
 	isNotNull,
 	isNull,
 	like,
@@ -26,29 +23,20 @@ import {
 	ne,
 	not,
 	or,
-	select,
-	sql,
 	sum,
-	update,
 } from '../index';
+import { table, text as textColumn, uuidPrimaryKey } from '../schema';
+import * as fixtures from './fixtures';
 import { customers, orderLines, orders } from './fixtures';
+import { recorder } from './recorder';
+
+const { db } = recorder(fixtures);
 
 const UUID = /^[0-9a-f-]{36}$/;
 
-function recorder(rows: Record<string, unknown>[] = []) {
-	const calls: { text: string; params: readonly unknown[] }[] = [];
-	const executor: Executor = {
-		query: async <T>(text: string, params: readonly unknown[] = []) => {
-			calls.push({ text, params });
-			return Object.assign(rows, { count: rows.length }) as unknown as T[];
-		},
-	};
-	return { calls, executor };
-}
-
 describe('select', () => {
 	test('all columns of one table, aliased to camelCase keys', () => {
-		const { text, params } = select().from(orders).toSQL();
+		const { text, params } = db.select().from(orders).toSQL();
 		expect(text).toBe(
 			'select "order_headers"."id" as "id", "order_headers"."customer_id" as "customerId", "order_headers"."number" as "number", "order_headers"."status" as "status", "order_headers"."total" as "total", "order_headers"."quantity" as "quantity", "order_headers"."meta" as "meta", "order_headers"."created_at" as "createdAt", "order_headers"."removed_at" as "deletedAt" from "order_headers"',
 		);
@@ -56,7 +44,8 @@ describe('select', () => {
 	});
 
 	test('picked columns with where, order, limit and offset', () => {
-		const { text, params } = select({ id: orders.id, n: orders.number })
+		const { text, params } = db
+			.select({ id: orders.id, n: orders.number })
 			.from(orders)
 			.where(and(eq(orders.status, 'paid'), gt(orders.total, '10')))
 			.orderBy(orders.createdAt, 'desc')
@@ -71,7 +60,7 @@ describe('select', () => {
 
 	test('every operator', () => {
 		const sqlOf = (e: ReturnType<typeof eq>) =>
-			select({ id: orders.id }).from(orders).where(e).toSQL();
+			db.select({ id: orders.id }).from(orders).where(e).toSQL();
 		const col = '"order_headers"."quantity"';
 		expect(sqlOf(ne(orders.quantity, 1)).text).toContain(`${col} <> $1`);
 		expect(sqlOf(gte(orders.quantity, 1)).text).toContain(`${col} >= $1`);
@@ -105,7 +94,8 @@ describe('select', () => {
 
 	test('values are never interpolated', () => {
 		const evil = "x'; drop table orders; --";
-		const { text, params } = select({ id: orders.id })
+		const { text, params } = db
+			.select({ id: orders.id })
 			.from(orders)
 			.where(eq(orders.number, evil))
 			.toSQL();
@@ -114,12 +104,14 @@ describe('select', () => {
 	});
 
 	test('exists and in with a subquery share one parameter numbering', () => {
-		const lines = select({ id: orderLines.id })
+		const lines = db
+			.select({ id: orderLines.id })
 			.from(orderLines)
 			.where(
 				and(eq(orderLines.orderId, orders.id), gt(orderLines.amount, '5')),
 			);
-		const { text, params } = select({ id: orders.id })
+		const { text, params } = db
+			.select({ id: orders.id })
 			.from(orders)
 			.where(and(eq(orders.status, 'paid'), exists(lines)))
 			.toSQL();
@@ -127,12 +119,14 @@ describe('select', () => {
 			'exists (select "order_lines"."id" as "id" from "order_lines" where (("order_lines"."order_id" = "order_headers"."id") and ("order_lines"."amount" > $2)))',
 		);
 		expect(params).toEqual(['paid', '5']);
-		const inSub = select({ id: orders.id })
+		const inSub = db
+			.select({ id: orders.id })
 			.from(orders)
 			.where(
 				inArray(
 					orders.customerId,
-					select({ id: customers.id })
+					db
+						.select({ id: customers.id })
 						.from(customers)
 						.where(eq(customers.name, 'a')),
 				),
@@ -144,7 +138,8 @@ describe('select', () => {
 	});
 
 	test('joins: inner and left, select-all nested by the TypeScript table key', async () => {
-		const q = select()
+		const q = db
+			.select()
 			.from(orders)
 			.innerJoin(orderLines, eq(orderLines.orderId, orders.id))
 			.leftJoin(customers, eq(orders.customerId, customers.id));
@@ -153,34 +148,40 @@ describe('select', () => {
 			'from "order_headers" inner join "order_lines" on "order_lines"."order_id" = "order_headers"."id" left join "customers" on "order_headers"."customer_id" = "customers"."id"',
 		);
 		expect(text).toContain('"order_lines"."order_id" as "orderLines.orderId"');
-		expect(text).toContain('"order_headers"."id" as "orderHeaders.id"');
-		const { executor } = recorder([
+		expect(text).toContain('"order_headers"."id" as "orders.id"');
+		const { db: fake } = recorder(fixtures, [
 			{
-				'orderHeaders.id': 'o1',
+				'orders.id': 'o1',
 				'orderLines.id': 'l1',
 				'customers.id': null,
 				'customers.name': null,
 				'customers.email': null,
 			},
 		]);
-		const [row] = await q.run(executor, { validate: false });
+		const [row] = await fake
+			.select()
+			.from(orders)
+			.innerJoin(orderLines, eq(orderLines.orderId, orders.id))
+			.leftJoin(customers, eq(orders.customerId, customers.id))
+			.all({ validate: false });
 		expect(row as unknown).toEqual({
-			orderHeaders: { id: 'o1' },
+			orders: { id: 'o1' },
 			orderLines: { id: 'l1' },
 			customers: null,
 		});
 	});
 
 	test('group by, having and aggregates', () => {
-		const { text, params } = select({
-			customerId: orders.customerId,
-			n: count(),
-			distinctStatus: countDistinct(orders.status),
-			total: sum(orders.total),
-			mean: avg(orders.total),
-			first: min(orders.createdAt),
-			last: max(orders.createdAt),
-		})
+		const { text, params } = db
+			.select({
+				customerId: orders.customerId,
+				n: count(),
+				distinctStatus: countDistinct(orders.status),
+				total: sum(orders.total),
+				mean: avg(orders.total),
+				first: min(orders.createdAt),
+				last: max(orders.createdAt),
+			})
 			.from(orders)
 			.groupBy(orders.customerId)
 			.having(gt(count(), 2))
@@ -194,11 +195,13 @@ describe('select', () => {
 	test('CTE: with clause first, parameters numbered in text order', () => {
 		const big = cte(
 			'bigOrders',
-			select({ id: orders.id, total: orders.total })
+			db
+				.select({ id: orders.id, total: orders.total })
 				.from(orders)
 				.where(gt(orders.total, '100')),
 		);
-		const { text, params } = select({ id: big.id })
+		const { text, params } = db
+			.select({ id: big.id })
 			.from(big)
 			.where(eq(big.total, '150'))
 			.toSQL();
@@ -209,13 +212,15 @@ describe('select', () => {
 	});
 
 	test('a CTE read through a join and through with()', () => {
-		const ids = cte('ids', select({ id: orders.id }).from(orders));
-		const joined = select({ n: orderLines.label })
+		const ids = cte('ids', db.select({ id: orders.id }).from(orders));
+		const joined = db
+			.select({ n: orderLines.label })
 			.from(orderLines)
 			.innerJoin(ids, eq(ids.id, orderLines.orderId))
 			.toSQL();
 		expect(joined.text.startsWith('with "ids" as (select')).toBe(true);
-		const viaWith = select({ n: orderLines.label })
+		const viaWith = db
+			.select({ n: orderLines.label })
 			.from(orderLines)
 			.with(ids)
 			.toSQL();
@@ -225,7 +230,8 @@ describe('select', () => {
 
 describe('insert', () => {
 	test('one row: generated and static defaults filled, database defaults left out', () => {
-		const { text, params } = insert(orders)
+		const { text, params } = db
+			.insert(orders)
 			.values({ number: 'A1', meta: { source: 'web' } })
 			.toSQL();
 		expect(text).toBe(
@@ -236,7 +242,8 @@ describe('insert', () => {
 	});
 
 	test('many rows with different keys use default for the gaps', () => {
-		const { text, params } = insert(customers)
+		const { text, params } = db
+			.insert(customers)
 			.values([{ name: 'a', email: 'a@x.test' }, { name: 'b' }])
 			.toSQL();
 		expect(text).toBe(
@@ -246,7 +253,8 @@ describe('insert', () => {
 	});
 
 	test('returning all columns, camelCase', () => {
-		const { text } = insert(customers)
+		const { text } = db
+			.insert(customers)
 			.values({ name: 'a' })
 			.returning()
 			.toSQL();
@@ -256,7 +264,8 @@ describe('insert', () => {
 	});
 
 	test('returning picked columns', () => {
-		const { text } = insert(customers)
+		const { text } = db
+			.insert(customers)
 			.values({ name: 'a' })
 			.returning({ customerId: customers.id })
 			.toSQL();
@@ -264,12 +273,14 @@ describe('insert', () => {
 	});
 
 	test('upsert: do nothing and do update with excluded', () => {
-		const nothing = insert(customers)
+		const nothing = db
+			.insert(customers)
 			.values({ name: 'a' })
 			.onConflictDoNothing([customers.email])
 			.toSQL();
 		expect(nothing.text).toMatch(/on conflict \("email"\) do nothing$/);
-		const upsert = insert(customers)
+		const upsert = db
+			.insert(customers)
 			.values({ name: 'a', email: 'e' })
 			.onConflictDoUpdate({
 				target: [customers.email],
@@ -286,16 +297,18 @@ describe('insert', () => {
 
 	test('a column that does not exist is refused', () => {
 		expect(() =>
-			insert(customers)
+			db
+				.insert(customers)
 				.values({ name: 'a', nope: 1 } as never)
 				.toSQL(),
-		).toThrow('"nope" is not a column of customers');
+		).toThrow('"nope" is not a column of (id, name, email)');
 	});
 });
 
 describe('update and delete', () => {
 	test('update with set, where and returning', () => {
-		const { text, params } = update(orders)
+		const { text, params } = db
+			.update(orders)
 			.set({ status: 'paid', deletedAt: null, meta: { source: 'x' } })
 			.where(eq(orders.id, 'o1'))
 			.returning({ status: orders.status })
@@ -307,20 +320,21 @@ describe('update and delete', () => {
 	});
 
 	test('update and delete without where are refused unless all() says so', () => {
-		expect(() => update(orders).set({ status: 'void' }).toSQL()).toThrow(
+		expect(() => db.update(orders).set({ status: 'void' }).toSQL()).toThrow(
 			'without where',
 		);
-		expect(() => deleteFrom(orders).toSQL()).toThrow('without where');
-		expect(update(orders).set({ status: 'void' }).all().toSQL().text).toBe(
+		expect(() => db.delete(orders).toSQL()).toThrow('without where');
+		expect(db.update(orders).set({ status: 'void' }).all().toSQL().text).toBe(
 			'update "order_headers" set "status" = $1',
 		);
-		expect(deleteFrom(orders).all().toSQL().text).toBe(
+		expect(db.delete(orders).all().toSQL().text).toBe(
 			'delete from "order_headers"',
 		);
 	});
 
 	test('delete with where and returning', () => {
-		const { text, params } = deleteFrom(orderLines)
+		const { text, params } = db
+			.delete(orderLines)
 			.where(inArray(orderLines.id, ['a', 'b']))
 			.returning({ id: orderLines.id })
 			.toSQL();
@@ -331,10 +345,8 @@ describe('update and delete', () => {
 	});
 
 	test('a mutation runs through the executor and reports its count', async () => {
-		const { calls, executor } = recorder([{}, {}]);
-		const result = await deleteFrom(orders)
-			.where(eq(orders.id, 'x'))
-			.run(executor);
+		const { calls, db: fake } = recorder(fixtures, [{}, {}]);
+		const result = await fake.delete(orders).where(eq(orders.id, 'x'));
 		expect(result).toEqual({ count: 2 });
 		expect(calls[0]?.params).toEqual(['x']);
 	});
@@ -342,10 +354,14 @@ describe('update and delete', () => {
 	test('a CTE can feed a mutation', () => {
 		const ids = cte(
 			'stale',
-			select({ id: orders.id }).from(orders).where(isNotNull(orders.deletedAt)),
+			db
+				.select({ id: orders.id })
+				.from(orders)
+				.where(isNotNull(orders.deletedAt)),
 		);
-		const { text } = deleteFrom(orderLines)
-			.where(inArray(orderLines.orderId, select({ id: ids.id }).from(ids)))
+		const { text } = db
+			.delete(orderLines)
+			.where(inArray(orderLines.orderId, db.select({ id: ids.id }).from(ids)))
 			.toSQL();
 		expect(text.startsWith('delete from') || text.startsWith('with')).toBe(
 			true,
@@ -357,7 +373,7 @@ describe('update and delete', () => {
 describe('raw sql', () => {
 	test('values become parameters, columns and tables become identifiers', () => {
 		const min = '5';
-		const { text, params } = sql<{
+		const { text, params } = db.sql<{
 			id: string;
 		}>`select ${orders.id} as id from ${orders} where ${orders.total} > ${min} and ${orders.createdAt} > ${new Date(0)}`.toSQL();
 		expect(text).toBe(
@@ -367,8 +383,8 @@ describe('raw sql', () => {
 	});
 
 	test('nested fragments, raw, param, join and objects', () => {
-		const cond = sql`${orders.quantity} > ${3}`;
-		const q = sql`select 1 from ${orders} where ${cond} order by ${sql.raw('1 desc')} -- ${sql.join([sql`a = ${1}`, sql`b = ${2}`], ' and ')} ${sql.param(orders.total, '9')} ${{ a: 1 }}`;
+		const cond = db.sql`${orders.quantity} > ${3}`;
+		const q = db.sql`select 1 from ${orders} where ${cond} order by ${db.sql.raw('1 desc')} -- ${db.sql.join([db.sql`a = ${1}`, db.sql`b = ${2}`], ' and ')} ${db.sql.param(orders.total, '9')} ${{ a: 1 }}`;
 		expect(q.toSQL()).toEqual({
 			text: 'select 1 from "order_headers" where "order_headers"."quantity" > $1 order by 1 desc -- a = $2 and b = $3 $4 $5',
 			params: [3, 1, 2, '9', '{"a":1}'],
@@ -376,15 +392,16 @@ describe('raw sql', () => {
 	});
 
 	test('a condition builder works inside raw sql, and raw works as a condition', () => {
-		const q = select({ id: orders.id })
+		const q = db
+			.select({ id: orders.id })
 			.from(orders)
-			.where(sql`${orders.quantity} % 2 = ${0}`);
+			.where(db.sql`${orders.quantity} % 2 = ${0}`);
 		expect(q.toSQL().text).toContain('("order_headers"."quantity" % 2 = $1)');
 	});
 
 	test('runs through the executor, rows as declared', async () => {
-		const { calls, executor } = recorder([{ id: 'a' }]);
-		const rows = await sql<{ id: string }>`select ${1} as id`.run(executor);
+		const { calls, db: fake } = recorder(fixtures, [{ id: 'a' }]);
+		const rows = await fake.sql<{ id: string }>`select ${1} as id`;
 		expect(rows).toEqual([{ id: 'a' }]);
 		expect(calls[0]).toEqual({ text: 'select $1 as id', params: [1] });
 	});
@@ -404,13 +421,13 @@ describe('row validation', () => {
 	};
 
 	test('a bad row is refused when validation is on, passes when off', async () => {
-		const { executor } = recorder([{ ...goodRow, status: 'bogus' }]);
+		const { db: on } = recorder(fixtures, [{ ...goodRow, status: 'bogus' }]);
 		await expect(
-			select().from(orders).run(executor, { validate: true }),
+			on.select().from(orders).all({ validate: true }),
 		).rejects.toThrow('status');
-		const { executor: off } = recorder([{ ...goodRow, status: 'bogus' }]);
+		const { db: off } = recorder(fixtures, [{ ...goodRow, status: 'bogus' }]);
 		expect(
-			(await select().from(orders).run(off, { validate: false })).length,
+			(await off.select().from(orders).all({ validate: false })).length,
 		).toBe(1);
 	});
 
@@ -418,11 +435,13 @@ describe('row validation', () => {
 		const previous = process.env['NODE_ENV'];
 		try {
 			process.env['NODE_ENV'] = 'production';
-			const { executor } = recorder([{ ...goodRow, status: 'bogus' }]);
-			expect((await select().from(orders).run(executor)).length).toBe(1);
+			const { db: prod } = recorder(fixtures, [
+				{ ...goodRow, status: 'bogus' },
+			]);
+			expect((await prod.select().from(orders)).length).toBe(1);
 			process.env['NODE_ENV'] = 'test';
-			const { executor: dev } = recorder([{ ...goodRow, status: 'bogus' }]);
-			await expect(select().from(orders).run(dev)).rejects.toThrow();
+			const { db: dev } = recorder(fixtures, [{ ...goodRow, status: 'bogus' }]);
+			await expect(dev.select().from(orders).all()).rejects.toThrow();
 		} finally {
 			if (previous === undefined) delete process.env['NODE_ENV'];
 			else process.env['NODE_ENV'] = previous;
@@ -430,24 +449,38 @@ describe('row validation', () => {
 	});
 
 	test('picked columns and aggregates are validated, left-joined columns may be null', async () => {
-		const q = select({ n: count(), who: customers.name })
-			.from(orders)
-			.leftJoin(customers, eq(orders.customerId, customers.id));
-		const { executor } = recorder([{ n: 1, who: null }]);
-		expect(await q.run(executor, { validate: true })).toEqual([
+		const query = (fake: typeof db) =>
+			fake
+				.select({ n: count(), who: customers.name })
+				.from(orders)
+				.leftJoin(customers, eq(orders.customerId, customers.id));
+		const { db: good } = recorder(fixtures, [{ n: 1, who: null }]);
+		expect(await query(good).all({ validate: true })).toEqual([
 			{ n: 1, who: null },
 		]);
-		const { executor: bad } = recorder([{ n: 'x', who: null }]);
-		await expect(q.run(bad, { validate: true })).rejects.toThrow('n:');
+		const { db: bad } = recorder(fixtures, [{ n: 'x', who: null }]);
+		await expect(query(bad).all({ validate: true })).rejects.toThrow('n:');
 	});
 
 	test('insert returning is validated', async () => {
-		const { executor } = recorder([{ id: 1, name: 'a', email: null }]);
+		const { db: fake } = recorder(fixtures, [
+			{ id: 1, name: 'a', email: null },
+		]);
 		await expect(
-			insert(customers)
+			fake
+				.insert(customers)
 				.values({ name: 'a' })
 				.returning()
-				.run(executor, { validate: true }),
+				.all({ validate: true }),
 		).rejects.toThrow('id');
+	});
+});
+
+describe('names resolve through the db schema', () => {
+	test('a table that is not in the schema fails at render', () => {
+		const stray = table({ id: uuidPrimaryKey(), label: textColumn() });
+		expect(() => db.select().from(stray).toSQL()).toThrow(
+			"Table (id, label) is not in this db's schema: export it from the schema module",
+		);
 	});
 });

@@ -2,23 +2,22 @@ import { z } from 'zod';
 import {
 	type AnyTable,
 	ColRef,
-	metaOf,
+	type ColumnsOf,
 	type Row,
 	selectSchema,
 } from '../schema';
-import { type ParamCtx, quote } from './context';
+import { type ParamCtx, qualified, quote, tableSql } from './context';
 import { type CteDef, collectCtes, writeWith } from './ctes';
 import type { Agg, Computed, Expr } from './expr';
-import { type RowShape, Runnable } from './run';
+import type { KeyIn, Member } from './identity';
+import { type RowShape, Runnable, type Runtime } from './run';
 import { matches, rank } from './search';
 import {
 	columnSchema,
 	type Field,
 	type Fields,
-	type NameOf,
 	refsOf,
 	type Source,
-	tableSql,
 } from './tables';
 
 type Prettify<T> = { [K in keyof T]: T[K] } & {};
@@ -30,14 +29,14 @@ type IsUnion<T, U = T> = T extends unknown
 	: never;
 
 /** The shape of a picked-columns result; columns of a left-joined table are `| null`. */
-export type Picked<F extends Fields, Nul extends string> = Prettify<{
+export type Picked<F extends Fields, Nul> = Prettify<{
 	-readonly [K in keyof F]: F[K] extends ColRef<
-		infer Tbl,
+		infer C,
 		string,
 		infer T,
 		infer NotNull
 	>
-		? Tbl extends Nul
+		? Member<C, Nul> extends true
 			? T | null
 			: NotNull extends true
 				? T
@@ -49,15 +48,19 @@ export type Picked<F extends Fields, Nul extends string> = Prettify<{
 				: never;
 }>;
 
-type AllRows<S extends TableMap, Nul extends string> =
+type AllRows<S extends TableMap, Nul> =
 	IsUnion<keyof S> extends false
 		? Row<S[keyof S]>
-		: { [K in keyof S]: K extends Nul ? Row<S[K]> | null : Row<S[K]> };
+		: {
+				[K in keyof S]: Member<ColumnsOf<S[K]>, Nul> extends true
+					? Row<S[K]> | null
+					: Row<S[K]>;
+			};
 
 type SelectResult<
 	F extends Fields | undefined,
 	S extends TableMap,
-	Nul extends string,
+	Nul,
 > = F extends Fields ? Picked<F, Nul> : AllRows<S, Nul>;
 
 interface JoinDef {
@@ -85,27 +88,37 @@ interface SelectState {
 	readonly withs: readonly AnyTable[];
 }
 
-const nameOf = (t: AnyTable): string => metaOf(t).name;
-
+/**
+ * A select bound to its db or transaction. `Sch` is the db's schema type, `S`
+ * the tables of the query by their schema key, `Nul` the column maps of the
+ * left-joined tables.
+ */
 export class SelectQuery<
 	F extends Fields | undefined,
+	Sch,
 	S extends TableMap,
-	Nul extends string,
+	Nul,
 > extends Runnable<SelectResult<F, S, Nul>> {
-	constructor(private readonly state: SelectState) {
-		super();
+	constructor(
+		private readonly state: SelectState,
+		runtime: Runtime,
+	) {
+		super(runtime);
 	}
 
-	private next<S2 extends TableMap, N2 extends string>(
+	private next<S2 extends TableMap, N2>(
 		patch: Partial<SelectState>,
-	): SelectQuery<F, S2, N2> {
-		return new SelectQuery<F, S2, N2>({ ...this.state, ...patch });
+	): SelectQuery<F, Sch, S2, N2> {
+		return new SelectQuery<F, Sch, S2, N2>(
+			{ ...this.state, ...patch },
+			this.runtime,
+		);
 	}
 
 	innerJoin<T extends AnyTable>(
 		table: T,
 		on: Expr,
-	): SelectQuery<F, Prettify<S & { [N in NameOf<T>]: T }>, Nul> {
+	): SelectQuery<F, Sch, Prettify<S & { [N in KeyIn<Sch, T>]: T }>, Nul> {
 		return this.next({
 			joins: [...this.state.joins, { kind: 'inner', table, on }],
 		});
@@ -115,29 +128,34 @@ export class SelectQuery<
 	leftJoin<T extends AnyTable>(
 		table: T,
 		on: Expr,
-	): SelectQuery<F, Prettify<S & { [N in NameOf<T>]: T }>, Nul | NameOf<T>> {
+	): SelectQuery<
+		F,
+		Sch,
+		Prettify<S & { [N in KeyIn<Sch, T>]: T }>,
+		Nul | ColumnsOf<T>
+	> {
 		return this.next({
 			joins: [...this.state.joins, { kind: 'left', table, on }],
 		});
 	}
 
 	/** Several calls are joined with `and`. */
-	where(condition: Expr): SelectQuery<F, S, Nul> {
+	where(condition: Expr): SelectQuery<F, Sch, S, Nul> {
 		return this.next({ where: [...this.state.where, condition] });
 	}
 
-	groupBy(...columns: ColRef[]): SelectQuery<F, S, Nul> {
+	groupBy(...columns: ColRef[]): SelectQuery<F, Sch, S, Nul> {
 		return this.next({ groupBy: [...this.state.groupBy, ...columns] });
 	}
 
-	having(condition: Expr): SelectQuery<F, S, Nul> {
+	having(condition: Expr): SelectQuery<F, Sch, S, Nul> {
 		return this.next({ having: [...this.state.having, condition] });
 	}
 
 	orderBy(
 		by: ColRef | Agg | Computed,
 		direction: 'asc' | 'desc' = 'asc',
-	): SelectQuery<F, S, Nul> {
+	): SelectQuery<F, Sch, S, Nul> {
 		return this.next({ order: [...this.state.order, { by, direction }] });
 	}
 
@@ -150,27 +168,27 @@ export class SelectQuery<
 		column: ColRef,
 		text: string,
 		options: { readonly rank?: boolean } = {},
-	): SelectQuery<F, S, Nul> {
+	): SelectQuery<F, Sch, S, Nul> {
 		const filtered = this.where(matches(column, text));
 		return options.rank === false
 			? filtered
 			: filtered.orderBy(rank(column, text), 'desc');
 	}
 
-	limit(count: number): SelectQuery<F, S, Nul> {
+	limit(count: number): SelectQuery<F, Sch, S, Nul> {
 		return this.next({ limit: count });
 	}
 
-	offset(count: number): SelectQuery<F, S, Nul> {
+	offset(count: number): SelectQuery<F, Sch, S, Nul> {
 		return this.next({ offset: count });
 	}
 
-	distinct(): SelectQuery<F, S, Nul> {
+	distinct(): SelectQuery<F, Sch, S, Nul> {
 		return this.next({ distinct: true });
 	}
 
 	/** Attaches CTEs the query reads only through raw SQL or a subquery. */
-	with(...ctes: AnyTable[]): SelectQuery<F, S, Nul> {
+	with(...ctes: AnyTable[]): SelectQuery<F, Sch, S, Nul> {
 		return this.next({ withs: [...this.state.withs, ...ctes] });
 	}
 
@@ -197,19 +215,16 @@ export class SelectQuery<
 		);
 	}
 
-	private sources(): Map<string, Source> {
-		const map = new Map<string, Source>();
-		map.set(nameOf(this.state.root), {
-			table: this.state.root,
-			optional: false,
-		});
+	private sources(): Map<AnyTable, Source> {
+		const map = new Map<AnyTable, Source>();
+		map.set(this.state.root, { table: this.state.root, optional: false });
 		for (const j of this.state.joins) {
-			map.set(nameOf(j.table), { table: j.table, optional: j.kind === 'left' });
+			map.set(j.table, { table: j.table, optional: j.kind === 'left' });
 		}
 		return map;
 	}
 
-	private fieldSchema(field: Field, sources: Map<string, Source>): z.ZodType {
+	private fieldSchema(field: Field, sources: Map<AnyTable, Source>): z.ZodType {
 		return field instanceof ColRef
 			? columnSchema(sources, field)
 			: field.schema((ref) => columnSchema(sources, ref));
@@ -220,9 +235,11 @@ export class SelectQuery<
 		const s = this.state;
 		const parts: string[] = [];
 		parts.push(`select ${s.distinct ? 'distinct ' : ''}${this.writeList(ctx)}`);
-		parts.push(`from ${tableSql(s.root)}`);
+		parts.push(`from ${tableSql(s.root, ctx)}`);
 		for (const j of s.joins) {
-			parts.push(`${j.kind} join ${tableSql(j.table)} on ${j.on.build(ctx)}`);
+			parts.push(
+				`${j.kind} join ${tableSql(j.table, ctx)} on ${j.on.build(ctx)}`,
+			);
 		}
 		if (s.where.length > 0) {
 			parts.push(
@@ -230,7 +247,9 @@ export class SelectQuery<
 			);
 		}
 		if (s.groupBy.length > 0) {
-			parts.push(`group by ${s.groupBy.map((c) => c.qualified).join(', ')}`);
+			parts.push(
+				`group by ${s.groupBy.map((c) => qualified(c, ctx)).join(', ')}`,
+			);
 		}
 		if (s.having.length > 0) {
 			parts.push(
@@ -239,7 +258,7 @@ export class SelectQuery<
 		}
 		if (s.order.length > 0) {
 			parts.push(
-				`order by ${s.order.map((o) => `${o.by instanceof ColRef ? o.by.qualified : o.by.build(ctx)} ${o.direction}`).join(', ')}`,
+				`order by ${s.order.map((o) => `${o.by instanceof ColRef ? qualified(o.by, ctx) : o.by.build(ctx)} ${o.direction}`).join(', ')}`,
 			);
 		}
 		if (s.limit !== undefined) parts.push(`limit ${ctx.push(s.limit)}`);
@@ -262,16 +281,15 @@ export class SelectQuery<
 			return Object.entries(fields)
 				.map(
 					([alias, f]) =>
-						`${f instanceof ColRef ? f.qualified : f.build(ctx)} as ${quote(alias)}`,
+						`${f instanceof ColRef ? qualified(f, ctx) : f.build(ctx)} as ${quote(alias)}`,
 				)
 				.join(', ');
 		}
-		void ctx;
 		const cols: string[] = [];
 		for (const t of this.tables) {
 			for (const [key, ref] of Object.entries(refsOf(t))) {
-				const alias = this.nested ? `${nameOf(t)}.${key}` : key;
-				cols.push(`${ref.qualified} as ${quote(alias)}`);
+				const alias = this.nested ? `${ctx.names.keyOf(t)}.${key}` : key;
+				cols.push(`${qualified(ref, ctx)} as ${quote(alias)}`);
 			}
 		}
 		return cols.join(', ');
@@ -297,6 +315,8 @@ export class SelectQuery<
 			const root = this.state.root;
 			return { schema: () => selectSchema(root) };
 		}
+		const names = this.runtime.names;
+		const nameOf = (t: AnyTable): string => names.keyOf(t);
 		const optional = new Set(
 			this.state.joins
 				.filter((j) => j.kind === 'left')
@@ -333,31 +353,30 @@ export class SelectQuery<
 	}
 }
 
-export class SelectStart<F extends Fields | undefined> {
-	constructor(private readonly fields: F) {}
+export class SelectStart<F extends Fields | undefined, Sch> {
+	constructor(
+		private readonly fields: F,
+		private readonly runtime: Runtime,
+	) {}
 
 	from<T extends AnyTable>(
 		table: T,
-	): SelectQuery<F, { [N in NameOf<T>]: T }, never> {
-		return new SelectQuery({
-			fields: this.fields,
-			root: table,
-			joins: [],
-			where: [],
-			groupBy: [],
-			having: [],
-			order: [],
-			limit: undefined,
-			offset: undefined,
-			distinct: false,
-			withs: [],
-		});
+	): SelectQuery<F, Sch, { [N in KeyIn<Sch, T>]: T }, never> {
+		return new SelectQuery(
+			{
+				fields: this.fields,
+				root: table,
+				joins: [],
+				where: [],
+				groupBy: [],
+				having: [],
+				order: [],
+				limit: undefined,
+				offset: undefined,
+				distinct: false,
+				withs: [],
+			},
+			this.runtime,
+		);
 	}
-}
-
-/** `select().from(t)` takes every column; `select({ a: t.a, n: count() })` picks and names. */
-export function select(): SelectStart<undefined>;
-export function select<const F extends Fields>(fields: F): SelectStart<F>;
-export function select(fields?: Fields): SelectStart<Fields | undefined> {
-	return new SelectStart(fields);
 }

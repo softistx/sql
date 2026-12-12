@@ -290,4 +290,21 @@ describe.skipIf(!available)('connection (PostgreSQL)', () => {
 			expect((failure as { sqlState: string }).sqlState).toBe('42P01');
 		});
 	});
+
+	test('transaction({ tenant }) sets app.tenant before the callback runs', async () => {
+		const seen = await db.transaction(
+			async (tx) => {
+				const rows = await tx.query<{ v: string }>(
+					"select current_setting('app.tenant', true) as v",
+				);
+				return rows[0]?.v;
+			},
+			{ tenant: 'tenant-42' },
+		);
+		expect(seen).toBe('tenant-42');
+		const after = await db.query<{ v: string | null }>(
+			"select current_setting('app.tenant', true) as v",
+		);
+		expect(after[0]?.v ?? '').toBe('');
+	});
 });

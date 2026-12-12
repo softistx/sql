@@ -1,5 +1,10 @@
-import type { NameOf } from '../query/tables';
-import { type AnyTable, type ColRef, metaOf } from '../schema';
+import {
+	type AnyTable,
+	type ColRef,
+	describeTable,
+	metaOf,
+	relationSetTag,
+} from '../schema';
 
 /** The columns that join a join table to both sides of a many-to-many. */
 export interface Through {
@@ -52,8 +57,8 @@ export type RelRecord = Readonly<Record<string, AnyRel>>;
 
 /** `from` is the foreign key on the declaring table, `to` the column it points at. */
 export interface OneOptions<V, Nn extends boolean> {
-	readonly from: ColRef<string, string, V, Nn>;
-	readonly to: ColRef<string, string, V, boolean>;
+	readonly from: ColRef<unknown, string, V, Nn>;
+	readonly to: ColRef<unknown, string, V, boolean>;
 }
 
 /** `from` is the declaring table's key, `to` the foreign key on the target (or its key, with `through`). */
@@ -82,6 +87,7 @@ export interface RelationSet<
 	T extends AnyTable = AnyTable,
 	R extends RelRecord = RelRecord,
 > {
+	readonly [relationSetTag]: true;
 	readonly table: T;
 	readonly rels: R;
 }
@@ -89,6 +95,7 @@ export interface RelationSet<
 /**
  * Declares the relations of a table, beside its schema:
  * `relations(orders, ({ one, many }) => ({ lines: many(orderLines, { from: orders.id, to: orderLines.orderId }) }))`.
+ * Export the result from the schema module: the db finds it there.
  */
 export function relations<T extends AnyTable, const R extends RelRecord>(
 	table: T,
@@ -99,33 +106,9 @@ export function relations<T extends AnyTable, const R extends RelRecord>(
 	for (const name of Object.keys(rels)) {
 		if (name in columns) {
 			throw new Error(
-				`Relation "${name}" of table "${metaOf(table).name}" has the name of a column`,
+				`Relation "${name}" of table ${describeTable(table)} has the name of a column`,
 			);
 		}
 	}
-	return { table, rels };
-}
-
-type AnySet = RelationSet<AnyTable, RelRecord>;
-
-type Fold<S extends readonly AnySet[]> = S extends readonly [
-	infer H extends AnySet,
-	...infer Rest extends readonly AnySet[],
-]
-	? { [N in NameOf<H['table']>]: H['rels'] } & Fold<Rest>
-	: unknown;
-
-/** The relations of a whole schema, by table name. */
-export interface Registry<R = unknown> {
-	readonly phantom: R;
-	readonly byName: ReadonlyMap<string, RelRecord>;
-}
-
-/** Gathers every table's relations so `relational` can type nested `with`. */
-export function defineRelations<const S extends readonly AnySet[]>(
-	...sets: S
-): Registry<Fold<S>> {
-	const byName = new Map<string, RelRecord>();
-	for (const set of sets) byName.set(metaOf(set.table).name, set.rels);
-	return { byName } as unknown as Registry<Fold<S>>;
+	return { [relationSetTag]: true, table, rels };
 }

@@ -2,8 +2,8 @@ import {
 	type AnyTable,
 	Column,
 	type ColumnMap,
+	inlineTable,
 	type Table,
-	table,
 } from '../schema';
 import { registerCte } from './ctes';
 import type { SelectQuery } from './select';
@@ -14,7 +14,9 @@ type CteColumns<R> = {
 };
 
 /** A table whose rows are the named columns of a CTE. */
-export type CteTable<N extends string, R> = Table<N, CteColumns<R>>;
+export type CteTable<N extends string, R> = Table<CteColumns<R>> & {
+	readonly cteName: N;
+};
 
 /**
  * Names a select as a common table expression: `with "name" as (…)`. The result
@@ -24,12 +26,13 @@ export type CteTable<N extends string, R> = Table<N, CteColumns<R>>;
 export function cte<
 	const N extends string,
 	F extends Fields,
+	Sch,
 	S extends Readonly<Record<string, AnyTable>>,
-	Nul extends string,
+	Nul,
 >(
 	name: N,
-	query: SelectQuery<F, S, Nul>,
-): CteTable<N, SelectQuery<F, S, Nul>['resultType']> {
+	query: SelectQuery<F, Sch, S, Nul>,
+): CteTable<N, SelectQuery<F, Sch, S, Nul>['resultType']> {
 	const schemas = query.fieldSchemas();
 	const columns: Record<string, Column> = {};
 	for (const [alias, zod] of Object.entries(schemas)) {
@@ -45,11 +48,11 @@ export function cte<
 			references: undefined,
 		});
 	}
-	const t = table(name, columns as ColumnMap, { dbName: name });
+	const t = inlineTable(name, columns as ColumnMap);
 	registerCte(t, {
 		name,
 		body: (ctx) => query.buildBody(ctx),
 		uses: query.tables,
 	});
-	return t as unknown as CteTable<N, SelectQuery<F, S, Nul>['resultType']>;
+	return t as unknown as CteTable<N, SelectQuery<F, Sch, S, Nul>['resultType']>;
 }

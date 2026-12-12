@@ -1,5 +1,7 @@
 # Schema guide
 
+> The guides are being rewritten for the db-first API (`db.select`, `db.find`, tables named by their schema export; #13). Where an example here still shows `.run(executor)`, a table name argument or `relational`, read the README.
+
 A schema is plain TypeScript. Types are inferred from it and Zod schemas derived from it; nothing is generated. `zod` (4.x) is a peer dependency.
 
 ## Columns

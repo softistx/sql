@@ -1,11 +1,13 @@
 import { describe, expect, test } from 'bun:test';
 import {
+	type AnyTable,
 	type ColumnMap,
 	enumeration,
 	index,
 	integer,
 	now,
 	sqlExpr,
+	type TableOptions,
 	table,
 	text,
 	timestamptz,
@@ -17,16 +19,26 @@ import { orders, organizations } from '../schema/fixtures';
 import { diffSnapshots, parseRename, renderSteps } from './diff';
 import { emptySnapshot, serializeSnapshot, snapshotOf } from './snapshot';
 
+/** A table with a forced name, so a spec need not export it from a schema module. */
+const tbl = <const C extends ColumnMap>(
+	name: string,
+	columns: C,
+	options: TableOptions<C> = {},
+) => table(columns, { ...options, name });
+
+const snap = (tables: readonly AnyTable[]) =>
+	snapshotOf(Object.fromEntries(tables.map((t, i) => [`t${i}`, t])));
+
 const sqlOf = (steps: ReturnType<typeof diffSnapshots>) =>
 	steps.map((s) => s.sql);
 
 describe('snapshot', () => {
 	test('is deterministic and describes the schema', () => {
-		const a = serializeSnapshot(snapshotOf([orders, organizations]));
-		const b = serializeSnapshot(snapshotOf([organizations, orders]));
+		const a = serializeSnapshot(snapshotOf({ orders, organizations }));
+		const b = serializeSnapshot(snapshotOf({ organizations, orders }));
 		expect(a).toBe(b);
-		const snap = snapshotOf([orders, organizations]);
-		const t = snap.tables.find((x) => x.name === 'order_headers');
+		const snapshot = snapshotOf({ orders, organizations });
+		const t = snapshot.tables.find((x) => x.name === 'order_headers');
 		expect(t?.primaryKey).toEqual(['id']);
 		expect(t?.foreignKeys[0]).toMatchObject({
 			refTable: 'organizations',
@@ -47,15 +59,15 @@ describe('snapshot', () => {
 });
 
 describe('diff', () => {
-	const base = snapshotOf([
-		table('items', {
+	const base = snap([
+		tbl('items', {
 			id: uuidPrimaryKey(),
 			label: text().notNull(),
 			qty: integer(),
 		}),
 	]);
 	const items = (cols: ColumnMap, extra = {}) =>
-		snapshotOf([table('items', { id: uuidPrimaryKey(), ...cols }, extra)]);
+		snap([tbl('items', { id: uuidPrimaryKey(), ...cols }, extra)]);
 
 	test('no change, no step', () => {
 		expect(diffSnapshots(base, base)).toEqual([]);
@@ -63,7 +75,7 @@ describe('diff', () => {
 
 	test('create table with constraints, indexes and foreign keys last', () => {
 		const sql = sqlOf(
-			diffSnapshots(emptySnapshot, snapshotOf([orders, organizations])),
+			diffSnapshots(emptySnapshot, snapshotOf({ orders, organizations })),
 		);
 		expect(sql[0]).toContain('create table "order_headers"');
 		expect(sql[0]).toContain(
@@ -88,8 +100,8 @@ describe('diff', () => {
 	});
 
 	test('add column; not null without default is flagged', () => {
-		const next = snapshotOf([
-			table('items', {
+		const next = snap([
+			tbl('items', {
 				id: uuidPrimaryKey(),
 				label: text().notNull(),
 				qty: integer(),
@@ -120,7 +132,7 @@ describe('diff', () => {
 	});
 
 	test('drop table is destructive and goes last', () => {
-		const next = snapshotOf([]);
+		const next = snap([]);
 		const steps = diffSnapshots(base, next);
 		expect(steps.at(-1)).toMatchObject({
 			sql: 'drop table "items"',
@@ -130,13 +142,13 @@ describe('diff', () => {
 
 	test('type widening is plain, narrowing is destructive', () => {
 		const widen = diffSnapshots(
-			snapshotOf([table('t', { n: integer() })]),
-			snapshotOf([table('t', { n: text() })]),
+			snap([tbl('t', { n: integer() })]),
+			snap([tbl('t', { n: text() })]),
 		);
 		expect(widen[0]).toMatchObject({ destructive: false });
 		const narrow = diffSnapshots(
-			snapshotOf([table('t', { n: text() })]),
-			snapshotOf([table('t', { n: integer() })]),
+			snap([tbl('t', { n: text() })]),
+			snap([tbl('t', { n: integer() })]),
 		);
 		expect(narrow[0]).toMatchObject({
 			sql: 'alter table "t" alter column "n" type integer using "n"::integer',
@@ -145,11 +157,11 @@ describe('diff', () => {
 	});
 
 	test('nullability and defaults', () => {
-		const prev = snapshotOf([
-			table('t', { a: text(), b: text().notNull().default('x') }),
+		const prev = snap([
+			tbl('t', { a: text(), b: text().notNull().default('x') }),
 		]);
-		const next = snapshotOf([
-			table('t', { a: text().notNull().default('y'), b: text() }),
+		const next = snap([
+			tbl('t', { a: text().notNull().default('y'), b: text() }),
 		]);
 		expect(sqlOf(diffSnapshots(prev, next))).toEqual([
 			`alter table "t" alter column "a" set default 'y'`,
@@ -160,8 +172,8 @@ describe('diff', () => {
 	});
 
 	test('indexes, uniques and enumeration checks change by name', () => {
-		const prev = snapshotOf([
-			table(
+		const prev = snap([
+			tbl(
 				't',
 				{ a: text(), s: enumeration(['x', 'y'] as const) },
 				{
@@ -169,8 +181,8 @@ describe('diff', () => {
 				},
 			),
 		]);
-		const next = snapshotOf([
-			table(
+		const next = snap([
+			tbl(
 				't',
 				{ a: text().unique(), s: enumeration(['x', 'z'] as const) },
 				{
@@ -196,11 +208,11 @@ describe('diff', () => {
 	});
 
 	test('foreign key changes drop then add', () => {
-		const parent = table('p', { id: uuidPrimaryKey() });
+		const parent = tbl('p', { id: uuidPrimaryKey() });
 		const mk = (onDelete: 'cascade' | 'restrict') =>
-			snapshotOf([
+			snap([
 				parent,
-				table('c', { pid: uuid().references(() => parent.id, { onDelete }) }),
+				tbl('c', { pid: uuid().references(() => parent.id, { onDelete }) }),
 			]);
 		const sql = sqlOf(diffSnapshots(mk('cascade'), mk('restrict')));
 		expect(sql).toEqual([
@@ -221,8 +233,8 @@ describe('diff', () => {
 		]);
 		const tableRenamed = diffSnapshots(
 			base,
-			snapshotOf([
-				table('things', {
+			snap([
+				tbl('things', {
 					id: uuidPrimaryKey(),
 					label: text().notNull(),
 					qty: integer(),
@@ -240,16 +252,49 @@ describe('diff', () => {
 	});
 });
 
+describe('table rename detection', () => {
+	const cols = () => ({ id: uuidPrimaryKey(), label: text().notNull() });
+	const before = snap([tbl('old_things', cols())]);
+
+	test('a dropped and a created table with the same columns become a rename', () => {
+		const steps = diffSnapshots(before, snap([tbl('new_things', cols())]));
+		expect(sqlOf(steps)).toEqual([
+			'alter table "old_things" rename to "new_things"',
+		]);
+		expect(steps[0]?.note).toContain('old_things');
+		expect(renderSteps(steps)).toContain('-- ');
+	});
+
+	test('different columns stay a drop and a create', () => {
+		const other = tbl('new_things', {
+			id: uuidPrimaryKey(),
+			label: text().notNull(),
+			extra: integer(),
+		});
+		const sql = sqlOf(diffSnapshots(before, snap([other]))).join('\n');
+		expect(sql).toContain('create table "new_things"');
+		expect(sql).toContain('drop table "old_things"');
+	});
+
+	test('an ambiguous match is not guessed', () => {
+		const prev = snap([tbl('a', cols()), tbl('b', cols())]);
+		const next = snap([tbl('c', cols()), tbl('d', cols())]);
+		expect(sqlOf(diffSnapshots(prev, next)).join('\n')).not.toContain(
+			'rename to',
+		);
+	});
+});
+
 describe('row level security', () => {
 	const tenantTable = (withTenant: boolean) =>
-		table(
+		tbl(
 			'docs',
 			{ id: uuidPrimaryKey(), organisationId: uuid().notNull() },
 			withTenant ? { tenant: 'organisationId' } : {},
 		);
 
 	test('a tenant table is created with enable, force and a policy', () => {
-		const steps = diffSnapshots(emptySnapshot, snapshotOf([tenantTable(true)]));
+		const steps = diffSnapshots(emptySnapshot, snap([tenantTable(true)]));
 		const sqls = sqlOf(steps);
 		expect(sqls.some((s) => s.includes('enable row level security'))).toBe(
 			true,
@@ -263,8 +308,8 @@ describe('row level security', () => {
 
 	test('dropping the option drops the policy and disables RLS', () => {
 		const steps = diffSnapshots(
-			snapshotOf([tenantTable(true)]),
-			snapshotOf([tenantTable(false)]),
+			snap([tenantTable(true)]),
+			snap([tenantTable(false)]),
 		);
 		const sqls = sqlOf(steps);
 		expect(sqls.some((s) => s.startsWith('drop policy'))).toBe(true);
@@ -275,16 +320,13 @@ describe('row level security', () => {
 
 	test('adding the option to an existing table enables it', () => {
 		const sqls = sqlOf(
-			diffSnapshots(
-				snapshotOf([tenantTable(false)]),
-				snapshotOf([tenantTable(true)]),
-			),
+			diffSnapshots(snap([tenantTable(false)]), snap([tenantTable(true)])),
 		);
 		expect(sqls.some((s) => s.startsWith('create policy'))).toBe(true);
 	});
 
 	test('no change emits nothing', () => {
-		const a = snapshotOf([tenantTable(true)]);
+		const a = snap([tenantTable(true)]);
 		expect(diffSnapshots(a, a)).toEqual([]);
 	});
 });

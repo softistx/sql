@@ -1,4 +1,5 @@
 export type { Buildable, Compiled } from './context';
+export { type Names, ParamCtx } from './context';
 export { type CteTable, cte } from './cte';
 export {
 	Agg,
@@ -31,6 +32,7 @@ export {
 	sum,
 	type Typed,
 } from './expr';
+export type { KeyIn, Member, Same, SchemaShape } from './identity';
 export {
 	jsonContainedBy,
 	jsonContains,
@@ -45,20 +47,18 @@ export {
 export {
 	type ConflictUpdate,
 	DeleteQuery,
-	deleteFrom,
 	InsertQuery,
-	insert,
 	ReturningQuery,
 	type SetValues,
 	UpdateQuery,
-	update,
 } from './mutate';
 export {
 	RowValidationError,
 	type RunOptions,
+	type Runtime,
 	setRowValidation,
 } from './run';
 export { matches, rank } from './search';
-export { type Picked, SelectQuery, SelectStart, select } from './select';
-export { type Interpolation, type SqlParam, SqlQuery, sql } from './sql';
-export type { Field, Fields, NameOf } from './tables';
+export { type Picked, SelectQuery, SelectStart } from './select';
+export { type Interpolation, makeSql, type SqlParam, SqlQuery } from './sql';
+export type { Field, Fields } from './tables';

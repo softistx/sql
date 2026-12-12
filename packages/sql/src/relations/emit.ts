@@ -1,7 +1,13 @@
-import { type ParamCtx, quote } from '../query/context';
+import { type ParamCtx, quote, tableSql } from '../query/context';
 import type { Expr } from '../query/expr';
-import { refsOf, tableSql } from '../query/tables';
-import { type AnyTable, ColRef, metaOf, tableMeta } from '../schema';
+import { refsOf } from '../query/tables';
+import {
+	type AnyTable,
+	ColRef,
+	describeTable,
+	metaOf,
+	tableMeta,
+} from '../schema';
 import type { RelationDef, RelRecord } from './define';
 import { type NodeSpec, specOf } from './spec';
 
@@ -19,7 +25,7 @@ export function aliased<T extends AnyTable>(table: T, alias: string): T {
 	const meta = metaOf(table);
 	const out: Record<string | symbol, unknown> = {};
 	for (const [key, ref] of Object.entries(refsOf(table))) {
-		out[key] = new ColRef(ref.tableName, key, alias, ref.dbName, ref.search);
+		out[key] = new ColRef(ref.table, key, ref.dbName, ref.search, alias);
 	}
 	out[tableMeta] = meta;
 	return out as unknown as T;
@@ -48,7 +54,7 @@ export function orderSql(
 		const ref = key in columns ? refsOf(table)[key] : undefined;
 		if (!ref) {
 			throw new Error(
-				`Unknown column "${key}" in orderBy of "${metaOf(table).name}"`,
+				`Unknown column "${key}" in orderBy of ${describeTable(table)}`,
 			);
 		}
 		if (direction) {
@@ -101,7 +107,7 @@ export function relationColumns(
 		const rel = rels[name];
 		if (!rel) {
 			throw new Error(
-				`Unknown relation "${name}" on table "${metaOf(table).name}"`,
+				`Unknown relation "${name}" on table ${describeTable(table)}`,
 			);
 		}
 		out.push({
@@ -126,14 +132,14 @@ function relationSql(
 	if (def.through) {
 		const join = `j${n}`;
 		conditions.push(
-			`exists (select 1 from ${quote(def.through.from.dbTable)} ${quote(join)} where ${quote(join)}.${quote(def.through.from.dbName)} = ${parent} and ${quote(join)}.${quote(def.through.to.dbName)} = ${quote(alias)}.${quote(def.to.dbName)})`,
+			`exists (select 1 from ${tableSql(def.through.from.table, ctx.params)} ${quote(join)} where ${quote(join)}.${quote(def.through.from.dbName)} = ${parent} and ${quote(join)}.${quote(def.through.to.dbName)} = ${quote(alias)}.${quote(def.to.dbName)})`,
 		);
 	} else {
 		conditions.push(`${quote(alias)}.${quote(def.to.dbName)} = ${parent}`);
 	}
 	const extra = whereOf(spec, target);
 	if (extra) conditions.push(`(${extra.build(ctx.params)})`);
-	const from = `from ${tableSql(def.target)} ${quote(alias)} where ${conditions.join(' and ')}`;
+	const from = `from ${tableSql(def.target, ctx.params)} ${quote(alias)} where ${conditions.join(' and ')}`;
 	if (def.kind === 'one') {
 		return `select ${rowObject(def.target, alias, spec, ctx)} ${from} limit 1`;
 	}

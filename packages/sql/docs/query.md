@@ -1,5 +1,7 @@
 # Query guide
 
+> The guides are being rewritten for the db-first API (`db.select`, `db.find`, tables named by their schema export; #13). Where an example here still shows `.run(executor)`, a table name argument or `relational`, read the README.
+
 A typed, SQL-shaped query builder and typed raw SQL, both on the schema's tables. Every statement compiles to `{ text, params }` with `$n` placeholders: a value is never written into the text. Results come back in camelCase.
 
 ```ts

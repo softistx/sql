@@ -14,15 +14,17 @@ import {
 	jsonPathText,
 	jsonText,
 } from './json';
-import { insert } from './mutate';
-import { articles, plain, type profileSchema } from './search.fixtures';
-import { select } from './select';
+import { recorder } from './recorder';
+import * as fixtures from './search.fixtures';
+import { articles, type profileSchema } from './search.fixtures';
 
 const profile: z.infer<typeof profileSchema> = {
 	plan: 'pro',
 	tags: ['a', 'b'],
 	address: { city: 'Douala', zip: '237' },
 };
+
+const { db } = recorder(fixtures);
 
 describe('typed jsonb columns', () => {
 	test('row and insert types follow the Zod schema', () => {
@@ -46,11 +48,12 @@ describe('typed jsonb columns', () => {
 	});
 
 	test('path helpers compile to jsonb operators and type their result', () => {
-		const q = select({
-			city: jsonPath(articles.profile, ['address', 'city']),
-			plan: jsonGet(articles.profile, 'plan'),
-			planText: jsonText(articles.profile, 'plan'),
-		})
+		const q = db
+			.select({
+				city: jsonPath(articles.profile, ['address', 'city']),
+				plan: jsonGet(articles.profile, 'plan'),
+				planText: jsonText(articles.profile, 'plan'),
+			})
 			.from(articles)
 			.where(jsonContains(articles.profile, { address: { city: 'Douala' } }));
 		const { text, params } = q.toSQL();
@@ -69,9 +72,10 @@ describe('typed jsonb columns', () => {
 	});
 
 	test('keys are escaped in literals', () => {
-		const { text } = select({
-			x: jsonPathText(articles.profile, ["a'b" as never, 'c"d']),
-		})
+		const { text } = db
+			.select({
+				x: jsonPathText(articles.profile, ["a'b" as never, 'c"d']),
+			})
 			.from(articles)
 			.toSQL();
 		expect(text).toContain(`#>> '{"a''b","c\\"d"}'`);
@@ -85,71 +89,69 @@ describe('typed jsonb columns', () => {
 	});
 });
 
-const dbs = await createTestDatabases({ schema: [articles, plain] });
+const dbs = await createTestDatabases({ schema: fixtures });
 
 describe.skipIf(!dbs.available)('jsonb operators (PostgreSQL)', () => {
 	const t = dbs.useTestDb();
 
 	test('filters and reads through paths', async () => {
-		await insert(articles)
-			.values([
-				{ title: 'one', profile },
-				{
-					title: 'two',
-					profile: { plan: 'free', tags: ['c'], address: { city: 'Yaoundé' } },
-				},
-				{ title: 'three' },
-			])
-			.run(t.db);
-		const rows = await select({
-			title: articles.title,
-			city: jsonPath(articles.profile, ['address', 'city']),
-			zip: jsonPathText(articles.profile, ['address', 'zip']),
-			plan: jsonGet(articles.profile, 'plan'),
-		})
+		await t.db.insert(articles).values([
+			{ title: 'one', profile },
+			{
+				title: 'two',
+				profile: { plan: 'free', tags: ['c'], address: { city: 'Yaoundé' } },
+			},
+			{ title: 'three' },
+		]);
+		const rows = await t.db
+			.select({
+				title: articles.title,
+				city: jsonPath(articles.profile, ['address', 'city']),
+				zip: jsonPathText(articles.profile, ['address', 'zip']),
+				plan: jsonGet(articles.profile, 'plan'),
+			})
 			.from(articles)
-			.where(jsonContains(articles.profile, { plan: 'pro' }))
-			.run(t.db);
+			.where(jsonContains(articles.profile, { plan: 'pro' }));
 		expect(rows).toEqual([
 			{ title: 'one', city: 'Douala', zip: '237', plan: 'pro' },
 		]);
 
-		const free = await select({ title: articles.title })
+		const free = await t.db
+			.select({ title: articles.title })
 			.from(articles)
-			.where(eq(jsonText(articles.profile, 'plan'), 'free'))
-			.run(t.db);
+			.where(eq(jsonText(articles.profile, 'plan'), 'free'));
 		expect(free).toEqual([{ title: 'two' }]);
 
-		const tagged = await select({ title: articles.title })
+		const tagged = await t.db
+			.select({ title: articles.title })
 			.from(articles)
 			.where(
 				and(
 					jsonContains(articles.profile, { tags: ['a'] }),
 					jsonHasKey(articles.profile, 'address'),
 				),
-			)
-			.run(t.db);
+			);
 		expect(tagged).toEqual([{ title: 'one' }]);
 
-		const any = await select({ title: articles.title })
+		const any = await t.db
+			.select({ title: articles.title })
 			.from(articles)
-			.where(jsonHasAnyKey(articles.profile, ['plan', 'tags']))
-			.run(t.db);
+			.where(jsonHasAnyKey(articles.profile, ['plan', 'tags']));
 		expect(any).toHaveLength(2);
-		const all = await select({ title: articles.title })
+		const all = await t.db
+			.select({ title: articles.title })
 			.from(articles)
-			.where(jsonHasAllKeys(articles.profile, ['plan', 'tags', 'address']))
-			.run(t.db);
+			.where(jsonHasAllKeys(articles.profile, ['plan', 'tags', 'address']));
 		expect(all).toHaveLength(2);
-		const inside = await select({ title: articles.title })
+		const inside = await t.db
+			.select({ title: articles.title })
 			.from(articles)
 			.where(
 				jsonContainedBy(articles.profile, {
 					...profile,
 					tags: ['a', 'b', 'z'],
 				}),
-			)
-			.run(t.db);
+			);
 		expect(inside).toEqual([{ title: 'one' }]);
 	});
 });

@@ -15,7 +15,6 @@ export const profileSchema = z.object({
 });
 
 export const articles = table(
-	'articles',
 	{
 		id: uuidPrimaryKey(),
 		title: text().notNull(),
@@ -30,7 +29,7 @@ export const articles = table(
 	{ indexes: (c) => [index(c.profile).using('gin')] },
 );
 
-export const plain = table('plainDocs', {
+export const plain = table({
 	id: uuidPrimaryKey(),
 	title: text().notNull(),
 	search: searchVector({ from: ['title'], language: 'simple' }),

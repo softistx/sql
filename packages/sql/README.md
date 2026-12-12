@@ -18,8 +18,9 @@ import {
 	type Insert, type Row, type Update,
 } from '@softistx/sql';
 
+// Tables are named by their export in the schema module: `orders` -> "orders",
+// `orderLines` -> "order_lines". Force a name with `table({ ... }, { name: 'legacy' })`.
 export const orders = table(
-	'orders',
 	{
 		id: uuidPrimaryKey(), // uuid v7 generated in TypeScript
 		organizationId: uuid().references(() => organizations.id, { onDelete: 'cascade' }).notNull(),
@@ -51,7 +52,9 @@ See the [schema guide](https://github.com/softistx/sql/blob/develop/packages/sql
 ```ts
 import { createDb, isSqlError } from '@softistx/sql';
 
-const db = createDb(process.env.DATABASE_URL!); // a pool over Bun.SQL
+import * as schema from './schema'; // tables and relations, exported
+
+const db = createDb({ url: process.env.DATABASE_URL!, schema }); // a pool over Bun.SQL
 
 await db.transaction(
 	async (tx) => {
@@ -60,6 +63,7 @@ await db.transaction(
 		// A nested call is a savepoint: its failure leaves this transaction alive.
 		await tx.transaction((inner) => inner.query('...')).catch(() => undefined);
 	},
+	// `tenant` also sets app.tenant for the transaction (set_config(..., true))
 	{ isolation: 'serializable', retry: true }, // retries 40001 / 40P01, bounded, jittered
 );
 
@@ -75,22 +79,22 @@ See the [connection guide](https://github.com/softistx/sql/blob/develop/packages
 
 ## Queries
 
-A typed, SQL-shaped builder and typed raw SQL. Every statement compiles to `{ text, params }` with `$n` parameters and runs on any executor (`Bun.SQL`, a transaction).
+A typed, SQL-shaped builder and typed raw SQL. Every statement compiles to `{ text, params }` with `$n` parameters. Builders come from the db (or a transaction) and run when awaited; table names resolve through the db's schema.
 
 ```ts
-import { and, count, eq, gt, insert, select, sql } from '@softistx/sql';
+import { and, count, eq, gt } from '@softistx/sql';
 
-const paid = await select({ id: orders.id, who: customers.name }) // who: string | null
+const paid = await db
+	.select({ id: orders.id, who: customers.name }) // who: string | null
 	.from(orders)
 	.leftJoin(customers, eq(orders.customerId, customers.id))
 	.where(and(eq(orders.status, 'paid'), gt(orders.total, '10')))
-	.limit(20)
-	.run(db);
+	.limit(20); // awaiting runs it; .first() / .all({ validate }) are the finishers
 
-const [row] = await insert(customers).values({ name: 'Ada' }).returning().run(db);
+const [row] = await db.insert(customers).values({ name: 'Ada' }).returning();
 
-const stats = await sql<{ id: string; n: number }>`
-	select ${orders.id} as id, count(*)::int as n from ${orders} group by ${orders.id}`.run(db);
+const stats = await db.sql<{ id: string; n: number }>`
+	select ${orders.id} as id, count(*)::int as n from ${orders} group by ${orders.id}`;
 ```
 
 Selects, joins, aggregates, upserts, CTEs and raw SQL are in the [query guide](https://github.com/softistx/sql/blob/develop/packages/sql/docs/query.md). Returned rows are validated against the derived Zod schema outside production.
@@ -104,7 +108,9 @@ MIT
 ```ts
 import { createTestDatabases } from '@softistx/sql/testing';
 
-const dbs = await createTestDatabases({ migrations: './migrations' });
+import * as schema from './schema';
+
+const dbs = await createTestDatabases({ migrations: './migrations', schema });
 describe.skipIf(!dbs.available)('orders', () => {
 	const t = dbs.useTestDb(); // t.db is a Db on this file's own database
 	test('works', async () => { await t.db.query('select 1'); });
@@ -120,21 +126,20 @@ const orderRelations = relations(orders, ({ one, many }) => ({
 	customer: one(customers, { from: orders.customerId, to: customers.id }),
 	lines: many(orderLines, { from: orders.id, to: orderLines.orderId }),
 }));
-const rdb = relational(db, defineRelations(orderRelations /* … */));
-
-const rows = await rdb.find(orders, { with: { customer: true, lines: { limit: 5 } } });
+// createDb({ schema }) picks the relation sets up from the schema module.
+const rows = await db.find(orders, { with: { customer: true, lines: { limit: 5 } } });
 rows[0]?.lines; // typed array, one SQL statement
 ```
 
-`createLoader(db, table, key, { scope })` batches per-request lookups, tenant-aware. See [relations](docs/relations.md).
+`db.loader(table, key, { scope })` batches per-request lookups, tenant-aware. See [relations](docs/relations.md).
 
 ## Repositories
 
 ```ts
-export const projects = table('projects', { id: uuidPrimaryKey(), organisationId: uuid().notNull(), name: text().notNull() },
+export const projects = table({ id: uuidPrimaryKey(), organisationId: uuid().notNull(), name: text().notNull() },
 	{ tenant: 'organisationId', softDelete: true, actors: true, version: true });
 
-const mine = repository(db, projects).scoped(organisationId, userId);
+const mine = db.repository(projects).scoped(organisationId, userId);
 const row = await mine.insert({ name: 'Launch' });
 await mine.update(row.id, { name: 'v2' }, { expectedVersion: row.version }); // VersionConflictError on mismatch
 await mine.softDelete(row.id); // hidden, restorable, cascades along onDelete: 'cascade'

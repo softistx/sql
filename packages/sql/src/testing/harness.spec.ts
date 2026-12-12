@@ -7,14 +7,14 @@ import { integer, table, text, uuidPrimaryKey } from '../schema';
 import { createTestDatabases } from './harness';
 import { testUrl } from './url';
 
-const things = table('harnessThings', {
+const things = table({
 	id: uuidPrimaryKey(),
 	label: text().notNull(),
 	n: integer().notNull().default(0),
 });
 
 const dbs = await createTestDatabases({
-	schema: [things],
+	schema: { harnessThings: things },
 	setup: async (db) => {
 		await db.query(
 			"insert into harness_things (id, label) values (gen_random_uuid(), 'seed')",
@@ -75,7 +75,7 @@ describe.skipIf(!dbs.available)('createTestDatabases', () => {
 
 	test('parallel builds of one template serialise', async () => {
 		const other = await createTestDatabases({
-			schema: [things],
+			schema: { harnessThings: things },
 			setup: async (db) => {
 				await db.query(
 					"insert into harness_things (id, label) values (gen_random_uuid(), 'x')",
@@ -84,7 +84,7 @@ describe.skipIf(!dbs.available)('createTestDatabases', () => {
 			},
 		});
 		const sibling = await createTestDatabases({
-			schema: [things],
+			schema: { harnessThings: things },
 			setup: async (db) => {
 				await db.query(
 					"insert into harness_things (id, label) values (gen_random_uuid(), 'x')",

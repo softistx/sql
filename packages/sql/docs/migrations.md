@@ -1,5 +1,7 @@
 # Migrations
 
+> The guides are being rewritten for the db-first API (`db.select`, `db.find`, tables named by their schema export; #13). Where an example here still shows `.run(executor)`, a table name argument or `relational`, read the README.
+
 Migrations are append-only, reviewed SQL. A diff is generated from the schema,
 committed, read by a person, and applied by a runner under an advisory lock.
 Nothing syncs a schema automatically.

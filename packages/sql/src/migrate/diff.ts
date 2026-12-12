@@ -15,6 +15,8 @@ export interface Step {
 	readonly review?: string;
 	/** True when the step destroys data (drop table or column, type narrowing). */
 	readonly destructive: boolean;
+	/** Set on a step the diff inferred (a detected table rename), for the output and the file. */
+	readonly note?: string;
 }
 
 export interface Rename {
@@ -132,6 +134,7 @@ function applyRenames(
 	prev: Snapshot,
 	renames: readonly Rename[],
 	steps: Step[],
+	detected: readonly Rename[] = [],
 ): Snapshot {
 	let tables = [...prev.tables];
 	const used = new Set<Rename>();
@@ -141,6 +144,11 @@ function applyRenames(
 		steps.push({
 			sql: `alter table ${q(r.from)} rename to ${q(r.to)}`,
 			destructive: false,
+			...(detected.includes(r)
+				? {
+						note: `table "${r.from}" renamed to "${r.to}": the dropped and the created table have the same columns`,
+					}
+				: {}),
 		});
 		tables = tables.map((t) => ({
 			...t,
@@ -203,6 +211,48 @@ function applyRenames(
 	return { version: 1, tables };
 }
 
+const columnSignature = (t: TableSnapshot): string =>
+	JSON.stringify(
+		t.columns
+			.map((c) => [c.name, c.type, c.notNull])
+			.sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
+	);
+
+/**
+ * A dropped table and a created table with identical column sets, one to one,
+ * are a rename: `alter table … rename to …` keeps the rows. Ambiguous matches
+ * (several candidates on either side) are left as drop and create.
+ */
+function detectTableRenames(
+	prev: Snapshot,
+	next: Snapshot,
+	explicit: readonly Rename[],
+): Rename[] {
+	const taken = new Set(
+		explicit
+			.filter((r) => r.table === undefined)
+			.flatMap((r) => [r.from, r.to]),
+	);
+	const nextNames = new Set(next.tables.map((t) => t.name));
+	const prevNames = new Set(prev.tables.map((t) => t.name));
+	const dropped = prev.tables.filter(
+		(t) => !nextNames.has(t.name) && !taken.has(t.name),
+	);
+	const created = next.tables.filter(
+		(t) => !prevNames.has(t.name) && !taken.has(t.name),
+	);
+	const found: Rename[] = [];
+	for (const d of dropped) {
+		const signature = columnSignature(d);
+		const sameDropped = dropped.filter((x) => columnSignature(x) === signature);
+		const matches = created.filter((c) => columnSignature(c) === signature);
+		const [match] = matches;
+		if (sameDropped.length === 1 && matches.length === 1 && match)
+			found.push({ from: d.name, to: match.name });
+	}
+	return found;
+}
+
 const sameJson = (a: unknown, b: unknown): boolean =>
 	JSON.stringify(a) === JSON.stringify(b);
 
@@ -262,7 +312,9 @@ export function diffSnapshots(
 		prev.features?.includes('unaccent') !== true
 	)
 		steps.push(...unaccentSteps());
-	const base = applyRenames(prev, options.renames ?? [], steps);
+	const explicit = options.renames ?? [];
+	const detected = detectTableRenames(prev, next, explicit);
+	const base = applyRenames(prev, [...detected, ...explicit], steps, detected);
 	const prevByName = new Map(base.tables.map((t) => [t.name, t]));
 	const nextByName = new Map(next.tables.map((t) => [t.name, t]));
 	const created = next.tables.filter((t) => !prevByName.has(t.name));
@@ -441,6 +493,8 @@ export function renderSteps(
 	return `${steps
 		.map((s) => {
 			const body = `${s.sql};`;
+			if (s.note !== undefined && !s.destructive)
+				return `-- ${s.note}\n${body}`;
 			if (s.destructive && !allowDestructive)
 				return `-- REVIEW: ${s.review ?? 'destructive step'}. Uncomment to apply.\n${body
 					.split('\n')

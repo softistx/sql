@@ -1,17 +1,23 @@
-import type { Db, Executor, Tx } from '../connection/types';
 import { VersionConflictError } from '../errors';
 import {
 	and,
-	deleteFrom,
+	type DeleteQuery,
 	Expr,
 	eq,
-	insert,
+	type InsertQuery,
 	isNotNull,
 	isNull,
-	select,
-	update,
+	type SchemaShape,
+	type SelectStart,
+	type UpdateQuery,
 } from '../query';
-import { type AnyTable, type ColRef, metaOf, type Row } from '../schema';
+import {
+	type AnyTable,
+	type ColRef,
+	metaOf,
+	type Row,
+	type SchemaNames,
+} from '../schema';
 import { cascade } from './cascade';
 import {
 	decodeCursor,
@@ -28,7 +34,7 @@ import type {
 	RepoFindOptions,
 	RepoInsert,
 	RepoOrderBy,
-	RepositoryOptions,
+	RepoUpdate,
 	UpdateOptions,
 	Where,
 } from './types';
@@ -49,7 +55,25 @@ interface Chain {
 	orderBy(ref: ColRef, dir: 'asc' | 'desc'): Chain;
 	limit(count: number): Chain;
 	offset(count: number): Chain;
-	run(ex: Executor): Promise<unknown[]>;
+	all(): Promise<unknown[]>;
+}
+
+/** The operations a repository uses, on a db or a transaction. */
+export interface RepoOps {
+	readonly names: SchemaNames;
+	select(): SelectStart<undefined, SchemaShape>;
+	insert<T extends AnyTable>(table: T): InsertQuery<T>;
+	update<T extends AnyTable>(table: T): UpdateQuery<T>;
+	delete<T extends AnyTable>(table: T): DeleteQuery<T>;
+}
+
+export interface RepoTx extends RepoOps {
+	setLocal(name: string, value: string | number | boolean): Promise<void>;
+}
+
+/** What a repository runs on: a db (or a transaction, where it opens a savepoint). */
+export interface RepoHost extends RepoOps {
+	transaction<V>(fn: (tx: RepoTx) => Promise<V>): Promise<V>;
 }
 
 /**
@@ -62,16 +86,15 @@ export class Repository<T extends AnyTable> {
 	private readonly f: Facts;
 
 	constructor(
-		private readonly db: Db | Tx,
+		private readonly db: RepoHost,
 		readonly table: T,
-		private readonly options: RepositoryOptions = {},
 		private readonly scope: Scope = { unscoped: false },
 	) {
-		this.f = factsOf(table);
+		this.f = factsOf(table, db.names.nameOf(table));
 	}
 
 	private with(scope: Scope): Repository<T> {
-		return new Repository(this.db, this.table, this.options, scope);
+		return new Repository(this.db, this.table, scope);
 	}
 
 	/** Every call is limited to one tenant; `actor` fills createdBy, updatedBy and deletedBy. */
@@ -96,7 +119,7 @@ export class Repository<T extends AnyTable> {
 		return this.with({ ...this.scope, actor });
 	}
 
-	private async exec<R>(fn: (ex: Executor) => Promise<R>): Promise<R> {
+	private async exec<R>(fn: (ex: RepoTx) => Promise<R>): Promise<R> {
 		const tenantId = this.scope.tenantId;
 		if (
 			this.f.tenant !== undefined &&
@@ -106,10 +129,7 @@ export class Repository<T extends AnyTable> {
 			throw new ScopeError(
 				`${this.f.name} is a tenant table: use scoped(tenantId), or unscoped() on purpose`,
 			);
-		const runner = this.db as {
-			transaction<V>(f: (tx: Tx) => Promise<V>): Promise<V>;
-		};
-		return runner.transaction(async (tx) => {
+		return this.db.transaction(async (tx) => {
 			if (this.f.tenant !== undefined && tenantId !== undefined)
 				await tx.setLocal(TENANT_SETTING, tenantId);
 			return fn(tx);
@@ -151,17 +171,17 @@ export class Repository<T extends AnyTable> {
 	}
 
 	private rows(
-		ex: Executor,
+		ex: RepoOps,
 		where: Expr | undefined,
 		order: readonly OrderColumn[] = [],
 		limit?: number,
 		offset?: number,
 	): Promise<Row<T>[]> {
-		let q = select().from(this.table).where(and(where)) as unknown as Chain;
+		let q = ex.select().from(this.table).where(and(where)) as unknown as Chain;
 		for (const o of order) q = q.orderBy(o.ref, o.dir);
 		if (limit !== undefined) q = q.limit(limit);
 		if (offset !== undefined) q = q.offset(offset);
-		return q.run(ex) as unknown as Promise<Row<T>[]>;
+		return q.all() as unknown as Promise<Row<T>[]>;
 	}
 
 	findById(
@@ -243,10 +263,11 @@ export class Repository<T extends AnyTable> {
 		const rows = values.map((v) => this.prepare(v as Rec, at));
 		return this.exec(
 			(ex) =>
-				insert(this.table)
+				ex
+					.insert(this.table)
 					.values(rows as never)
 					.returning()
-					.run(ex) as unknown as Promise<Row<T>[]>,
+					.all() as unknown as Promise<Row<T>[]>,
 		);
 	}
 
@@ -257,7 +278,7 @@ export class Repository<T extends AnyTable> {
 	 */
 	async update(
 		id: unknown,
-		patch: Partial<Row<T>>,
+		patch: RepoUpdate<T>,
 		options: UpdateOptions = {},
 	): Promise<Row<T> | undefined> {
 		const f = this.f;
@@ -268,7 +289,8 @@ export class Repository<T extends AnyTable> {
 			throw new Error(`${f.name} has no version: add version: true`);
 		return this.exec(async (ex) => {
 			const set = { ...patch, ...touch(f, this.scope.actor, new Date()) };
-			const rows = (await update(this.table)
+			const rows = (await ex
+				.update(this.table)
 				.set(set as never)
 				.where(
 					and(
@@ -280,7 +302,7 @@ export class Repository<T extends AnyTable> {
 					),
 				)
 				.returning()
-				.run(ex)) as unknown as Row<T>[];
+				.all()) as unknown as Row<T>[];
 			const [row] = rows;
 			if (row !== undefined || options.expectedVersion === undefined)
 				return row;
@@ -314,11 +336,12 @@ export class Repository<T extends AnyTable> {
 					: { deletedBy: this.scope.actor }),
 				...touch(f, this.scope.actor, at),
 			};
-			const [row] = (await update(this.table)
+			const [row] = (await ex
+				.update(this.table)
 				.set(set as never)
 				.where(and(eq(f.ref(f.pk), id as never), this.visible(false)))
 				.returning()
-				.run(ex)) as unknown as Row<T>[];
+				.all()) as unknown as Row<T>[];
 			if (row === undefined) return undefined;
 			await cascade(this.cascadeContext(ex, at), this.table, [id], false);
 			return row;
@@ -348,11 +371,12 @@ export class Repository<T extends AnyTable> {
 				deletedBy: null,
 				...touch(f, this.scope.actor, new Date()),
 			};
-			const [row] = (await update(this.table)
+			const [row] = (await ex
+				.update(this.table)
 				.set(set as never)
 				.where(and(eq(f.ref(f.pk), id as never), this.visible(true)))
 				.returning()
-				.run(ex)) as unknown as Row<T>[];
+				.all()) as unknown as Row<T>[];
 			await cascade(this.cascadeContext(ex, at), this.table, [id], true);
 			return row;
 		});
@@ -362,18 +386,18 @@ export class Repository<T extends AnyTable> {
 	hardDelete(id: unknown): Promise<boolean> {
 		const f = this.f;
 		return this.exec(async (ex) => {
-			const rows = await deleteFrom(this.table)
+			const rows = await ex
+				.delete(this.table)
 				.where(and(eq(f.ref(f.pk), id as never), this.visible(true)))
-				.returning({ id: f.ref(f.pk) })
-				.run(ex);
+				.returning({ id: f.ref(f.pk) as never })
+				.all();
 			return rows.length > 0;
 		});
 	}
 
-	private cascadeContext(ex: Executor, at: Date) {
+	private cascadeContext(ex: RepoOps, at: Date) {
 		return {
 			ex,
-			schema: this.options.schema ?? [],
 			actor: this.scope.actor,
 			tenantId: this.scope.tenantId,
 			at,
@@ -450,13 +474,4 @@ export class Repository<T extends AnyTable> {
 			};
 		});
 	}
-}
-
-/** A repository over a table, on a pool or inside a transaction. */
-export function repository<T extends AnyTable>(
-	db: Db | Tx,
-	table: T,
-	options: RepositoryOptions = {},
-): Repository<T> {
-	return new Repository(db, table, options);
 }
