@@ -11,13 +11,25 @@ concurrency:
 # ONE light job per pull request: lint, changesets, build, type checking and
 # tests. Browser suites never run here.
 env:
-  NPM_SOFTISTX_READ_TOKEN: ${{ secrets.NPM_TOKEN }}
+  SQL_TEST_URL: postgres://postgres:postgres@localhost:5432/postgres
 
 jobs:
   ci:
     name: CI
     runs-on: ${{ fromJSON(vars.CI_RUNNER_LIBS || '"ubuntu-latest"') }}
     timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - name: Checkout code
         uses: actions/checkout@v4

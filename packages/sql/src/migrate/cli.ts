@@ -5,7 +5,7 @@ import { parseRename } from './diff';
 import { checkMigrations, generateMigration, loadSchema } from './generate';
 import { migrate } from './runner';
 
-const usage = `sql <command> [options]
+const usage = `softistx-sql <command> [options]
 
 Commands
   migrate:generate --schema <module> --out <dir> [--name x] [--rename table.old=new] [--allow-destructive]
