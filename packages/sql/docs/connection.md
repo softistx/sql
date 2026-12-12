@@ -55,7 +55,7 @@ The transaction commits when the callback resolves and rolls back when it throws
 
 ### Savepoints
 
-A `tx.transaction(fn)` call is a savepoint. If `fn` throws, only its work is rolled back and the error is rethrown; the outer transaction stays usable when the caller catches it. Calls nest to any depth. Statements and savepoints of one `tx` run one at a time, in call order (a plain `tx.query` waits for a scoped call in flight, so it sees the transaction's tenant), so `Promise.all` over `tx.scoped(...)` and `tx.repository(...)` calls is safe; open a nested transaction from the `inner` handle you are given, never from the outer `tx` inside its callback (the outer queue would wait for the callback to end). `tx.scoped(id)` and scoped repository calls restore the `app.tenant` the transaction had once their statement is done.
+A `tx.transaction(fn)` call is a savepoint. If `fn` throws, only its work is rolled back and the error is rethrown; the outer transaction stays usable when the caller catches it. Calls nest to any depth. Statements and savepoints of one `tx` run one at a time, in call order (a plain `tx.query` waits for a scoped call in flight, so it sees the transaction's tenant), so `Promise.all` over `tx.scoped(...)` and `tx.repository(...)` calls is safe; inside a savepoint callback use the `inner` handle you are given, never the outer `tx`: a statement or savepoint issued on the outer handle from inside its own callback would wait for itself, so it throws a `UsageError` at once instead of hanging. `tx.scoped(id)` and scoped repository calls restore the `app.tenant` the transaction had once their statement is done.
 
 ```ts
 await db.transaction(async (tx) => {

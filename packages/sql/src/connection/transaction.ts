@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { isRetryable, mapError, UsageError } from '../errors';
 import type { SchemaShape } from '../query/identity';
 import { markNested } from '../repository/tenant';
@@ -46,8 +47,17 @@ export function makeTx<S extends SchemaShape>(
 	// its own queue, so code inside a savepoint that uses the inner handle does
 	// not wait on this one (using the outer handle there would).
 	let queue: Promise<unknown> = Promise.resolve();
+	// Marks the async context of the unit this queue is running: a call to the
+	// same queue from inside it would wait for itself, so it is refused.
+	const running = new AsyncLocalStorage<true>();
 	const enqueue = <V>(unit: () => Promise<V>): Promise<V> => {
-		const result = queue.then(unit);
+		if (running.getStore() === true)
+			return Promise.reject(
+				new UsageError(
+					'A statement or transaction was issued on a transaction handle from inside its own savepoint callback, which would wait for itself: use the handle the savepoint callback receives.',
+				),
+			);
+		const result = queue.then(() => running.run(true, unit));
 		queue = result.catch(() => undefined);
 		return result;
 	};

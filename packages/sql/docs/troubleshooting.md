@@ -98,6 +98,20 @@ If nothing is ever refused, the connection role bypasses RLS: see [connection ro
 
 Any other SQLSTATE, as a plain `DatabaseError`. Read `error.sqlState` and `error.cause`.
 
+## Transactions
+
+### `A statement or transaction was issued on a transaction handle from inside its own savepoint callback`
+
+`UsageError`. Inside `tx.transaction(fn)`, `fn` was written against the outer `tx` (a query, a builder, a repository or another `tx.transaction`). The outer handle runs one statement or savepoint at a time and is busy running `fn`, so the call would wait for itself. Use the handle the callback receives:
+
+```ts
+await db.transaction(async (tx) => {
+	await tx.transaction(async (inner) => {
+		await inner.query('select 1'); // not tx.query(...)
+	});
+});
+```
+
 ## Tenant
 
 ### `tenant-not-set`

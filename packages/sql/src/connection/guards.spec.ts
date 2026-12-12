@@ -127,6 +127,37 @@ describe.skipIf(!dbs.available)(
 			expect(seen).toEqual([B, ['alpha'], B]);
 		});
 
+		test('the outer tx used inside its own savepoint callback throws instead of hanging', async () => {
+			const db = await app();
+			const outcome = await db.transaction(async (tx) => {
+				const inSavepoint = await tx
+					.transaction(async () => tx.query('select 1'))
+					.then(
+						() => 'resolved',
+						(error: unknown) => error,
+					);
+				const nested = await tx
+					.transaction(async () => tx.transaction(async () => 1))
+					.then(
+						() => 'resolved',
+						(error: unknown) => error,
+					);
+				// The handle the callback receives still works, and so does the outer one afterwards.
+				const ok = await tx.transaction((inner) =>
+					inner.query('select 1 as n'),
+				);
+				const after = await tx.query('select 2 as n');
+				return { inSavepoint, nested, ok: ok.length, after: after.length };
+			});
+			expect(outcome.inSavepoint).toBeInstanceOf(UsageError);
+			expect(outcome.nested).toBeInstanceOf(UsageError);
+			expect((outcome.inSavepoint as Error).message).toContain(
+				'use the handle the savepoint callback receives',
+			);
+			expect(outcome.ok).toBe(1);
+			expect(outcome.after).toBe(1);
+		}, 2000);
+
 		test('a nested transaction that opens another on its own tx does not deadlock', async () => {
 			const db = await app();
 			const out = await db.transaction(async (tx) => {
