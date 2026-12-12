@@ -40,9 +40,11 @@ export function makeTx<S extends SchemaShape>(
 	depth = 0,
 ): Tx<S> {
 	let savepoints = 0;
-	// Savepoints of one connection run one at a time: two interleaved would
-	// release or roll back each other. The inner Tx has its own queue, so code
-	// inside a savepoint that opens another on it does not wait on this one.
+	// Statements and savepoints of one connection run one at a time: two
+	// savepoints interleaved would release or roll back each other, and a plain
+	// statement beside a scoped one would see its `app.tenant`. The inner Tx has
+	// its own queue, so code inside a savepoint that uses the inner handle does
+	// not wait on this one (using the outer handle there would).
 	let queue: Promise<unknown> = Promise.resolve();
 	const enqueue = <V>(unit: () => Promise<V>): Promise<V> => {
 		const result = queue.then(unit);
@@ -55,17 +57,20 @@ export function makeTx<S extends SchemaShape>(
 			text: string,
 			params: readonly unknown[] = [],
 		) =>
-			instrumentedQuery(instrument, { text, params, inTransaction: true }, () =>
-				run<T>(handle, text, params),
+			enqueue(() =>
+				instrumentedQuery(
+					instrument,
+					{ text, params, inTransaction: true },
+					() => run<T>(handle, text, params),
+				),
 			),
 	};
 	const tx: Tx<S> = {
 		...makeOperations<S>({ executor, names, validate }, names, () => tx),
 		async setLocal(name, value) {
-			await run(handle, 'select set_config($1, $2, true)', [
-				name,
-				String(value),
-			]);
+			await enqueue(() =>
+				run(handle, 'select set_config($1, $2, true)', [name, String(value)]),
+			);
 		},
 		transaction(fn) {
 			return enqueue(() => {

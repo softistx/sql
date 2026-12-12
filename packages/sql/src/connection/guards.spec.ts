@@ -107,6 +107,26 @@ describe.skipIf(!dbs.available)(
 			});
 		});
 
+		test('a plain query beside a scoped call on one tx sees the tx tenant', async () => {
+			const db = await app();
+			const seen = await db.transaction(
+				async (tx) => {
+					const [plain, scoped, again] = await Promise.all([
+						tx.query<{ v: string }>(
+							"select current_setting('app.tenant', true) as v",
+						),
+						tx.scoped(A).find(projects),
+						tx.query<{ v: string }>(
+							"select current_setting('app.tenant', true) as v",
+						),
+					]);
+					return [plain[0]?.v, scoped.map((p) => p.name), again[0]?.v];
+				},
+				{ tenant: B },
+			);
+			expect(seen).toEqual([B, ['alpha'], B]);
+		});
+
 		test('a nested transaction that opens another on its own tx does not deadlock', async () => {
 			const db = await app();
 			const out = await db.transaction(async (tx) => {
