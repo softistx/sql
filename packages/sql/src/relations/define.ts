@@ -1,8 +1,10 @@
 import {
 	type AnyTable,
 	type ColRef,
+	type ColumnsOf,
 	describeTable,
 	metaOf,
+	type PrimaryKeys,
 	relationSetTag,
 } from '../schema';
 
@@ -22,7 +24,7 @@ export interface RelationDef {
 	readonly through: Through | undefined;
 }
 
-/** A to-one relation. `Nullable` is true when the foreign key column is nullable. */
+/** A to-one relation. `Nullable` is false only when the target row is guaranteed (see `RelationBuilders.one`). */
 export class One<
 	T extends AnyTable = AnyTable,
 	Nullable extends boolean = boolean,
@@ -56,9 +58,9 @@ export type AnyRel = One<AnyTable, boolean> | Many<AnyTable>;
 export type RelRecord = Readonly<Record<string, AnyRel>>;
 
 /** `from` is the foreign key on the declaring table, `to` the column it points at. */
-export interface OneOptions<V, Nn extends boolean> {
+export interface OneOptions<V, Nn extends boolean, K extends string = string> {
 	readonly from: ColRef<unknown, string, V, Nn>;
-	readonly to: ColRef<unknown, string, V, boolean>;
+	readonly to: ColRef<unknown, K, V, boolean>;
 }
 
 /** `from` is the declaring table's key, `to` the foreign key on the target (or its key, with `through`). */
@@ -68,11 +70,40 @@ export interface ManyOptions {
 	readonly through?: Through;
 }
 
+/** A table with `softDelete: true` (or a hand-declared `deletedAt`) can hide a row the key points at. */
+type HidesRows<T extends AnyTable> = 'deletedAt' extends keyof ColumnsOf<T>
+	? true
+	: false;
+
+/** `to` is the whole primary key of the target: the relation follows the foreign key (belongs-to). */
+type FollowsKey<T extends AnyTable, K extends string> = [
+	PrimaryKeys<ColumnsOf<T>>,
+] extends [K]
+	? [K] extends [PrimaryKeys<ColumnsOf<T>>]
+		? true
+		: false
+	: false;
+
+/**
+ * Whether a `one` can come back `null`: unless the foreign key is not null,
+ * follows the target's primary key and the target has no soft delete, where
+ * the foreign key guarantees the row.
+ */
+export type OneNullable<
+	T extends AnyTable,
+	K extends string,
+	Nn extends boolean,
+> = Nn extends true
+	? FollowsKey<T, K> extends true
+		? HidesRows<T>
+		: true
+	: true;
+
 export interface RelationBuilders {
-	one<T extends AnyTable, V, Nn extends boolean>(
+	one<T extends AnyTable, V, Nn extends boolean, K extends string>(
 		target: T,
-		options: OneOptions<V, Nn>,
-	): One<T, Nn extends true ? false : true>;
+		options: OneOptions<V, Nn, K>,
+	): One<T, OneNullable<T, K, Nn>>;
 	many<T extends AnyTable>(target: T, options: ManyOptions): Many<T>;
 }
 

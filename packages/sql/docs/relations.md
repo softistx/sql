@@ -21,7 +21,12 @@ export const registry = defineRelations(orderRelations, lineRelations /* … */)
 
 ## Declaring
 
-- `one(target, { from, to })`: `from` is the foreign key on this table, `to` the column it points at. The result is `Row | null` when the foreign key column is nullable, `Row` when it is `notNull()`.
+- `one(target, { from, to })`: `from` is the foreign key on this table, `to` the column it points at. The result is `Row` (never `null`) when all of these hold: the foreign key column is `notNull()`, `to` is the target's primary key (the belongs-to direction), and the target has no soft delete. Otherwise it is `Row | null`:
+  - a nullable foreign key;
+  - a target with `softDelete: true`, whose row can be hidden;
+  - the reverse direction (from a parent's key to a child's foreign key), where the child may not exist.
+
+  Under `db.scoped(tenant)` a tenant-consistent foreign key cannot point across tenants, so the type stays non-null there too.
 - `many(target, { from, to })`: `from` is this table's key, `to` the foreign key on the target. The result is an array, empty when there is no row.
 - Many-to-many: add `through: { from, to }`, the join table's columns that point at this table and at the target (`to` is then the target's key).
 - A relation may not be named like a column of its table.

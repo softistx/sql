@@ -15,7 +15,8 @@ type RequiredKeys<C extends ColumnMap> = {
 		: never;
 }[keyof C];
 
-type PrimaryKeys<C extends ColumnMap> = {
+/** The keys of the primary key columns. */
+export type PrimaryKeys<C extends ColumnMap> = {
 	[K in keyof C]: C[K]['phantom']['primaryKey'] extends true ? K : never;
 }[keyof C];
 
