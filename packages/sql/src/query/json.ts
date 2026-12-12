@@ -3,6 +3,7 @@ import { UsageError } from '../errors';
 import type { ColRef } from '../schema';
 import { type ParamCtx, qualified } from './context';
 import { Computed } from './expr';
+import { stringifyJson } from './json-text';
 
 type JsonCol<T> = ColRef<unknown, string, T, boolean>;
 type Obj<T> = NonNullable<T>;
@@ -51,7 +52,7 @@ function pathSchema(
 }
 
 const asJson = (value: unknown, ctx: ParamCtx): string =>
-	`${ctx.push(JSON.stringify(value))}::text::jsonb`;
+	`${ctx.push(stringifyJson(value))}::text::jsonb`;
 
 /** `column -> 'key'`: the JSON value at a key (or array index), `null` when absent. */
 export function jsonGet<T, K extends Key<T>>(

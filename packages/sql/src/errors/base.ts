@@ -13,6 +13,7 @@ export type SqlErrorCode =
 	| 'scope-required'
 	| 'invalid-cursor'
 	| 'invalid-usage'
+	| 'tenant-mismatch'
 	| 'row-validation'
 	| 'checksum-mismatch'
 	| 'missing-file'

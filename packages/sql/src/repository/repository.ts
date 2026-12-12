@@ -16,7 +16,7 @@ import { cascade } from './cascade';
 import { connectionPage, planConnection } from './connection';
 import type { OrderColumn } from './cursor';
 import { type Facts, factsOf, managedKeys, touch } from './facts';
-import { isNested, type TenantTx, withTenant } from './tenant';
+import { inTenant, type TenantTx } from './tenant';
 import type {
 	Connection,
 	ConnectionOptions,
@@ -126,10 +126,9 @@ export class Repository<T extends AnyTable> {
 			);
 		if (!atomic && (this.f.tenant === undefined || tenantId === undefined))
 			return fn(this.db);
-		return this.db.transaction(async (tx) => {
-			if (this.f.tenant === undefined || tenantId === undefined) return fn(tx);
-			return withTenant(tx, tenantId, isNested(this.db), () => fn(tx));
-		});
+		if (this.f.tenant === undefined || tenantId === undefined)
+			return this.db.transaction(fn);
+		return inTenant(this.db, tenantId, atomic, fn);
 	}
 
 	private tenantPredicate(): Expr | undefined {

@@ -35,6 +35,7 @@ export interface SqlErrorMap {
 	'scope-required': ScopeError;
 	'invalid-cursor': InvalidCursorError;
 	'invalid-usage': UsageError;
+	'tenant-mismatch': UsageError;
 	'row-validation': RowValidationError;
 	'checksum-mismatch': MigrationError;
 	'missing-file': MigrationError;

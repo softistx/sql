@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { isSqlError } from '../../errors';
 import {
 	type AnyTable,
 	type ColumnMap,
@@ -33,6 +34,21 @@ const sqlOf = (steps: ReturnType<typeof diffSnapshots>) =>
 	steps.map((s) => s.sql);
 
 describe('snapshot', () => {
+	test('a table name too long for its derived names is refused', () => {
+		const make = (name: string) =>
+			snapshotOf({ [name]: tbl(name, { id: uuidPrimaryKey() }) });
+		const ok = 'a'.repeat(58);
+		expect(make(ok).tables[0]?.name).toBe(ok);
+		let error: unknown;
+		try {
+			make('a'.repeat(59));
+		} catch (e) {
+			error = e;
+		}
+		expect(isSqlError(error, 'invalid-usage')).toBe(true);
+		expect((error as Error).message).toContain('59 bytes');
+	});
+
 	test('is deterministic and describes the schema', () => {
 		const a = serializeSnapshot(snapshotOf({ orders, organizations }));
 		const b = serializeSnapshot(snapshotOf({ organizations, orders }));
@@ -309,6 +325,28 @@ describe('table rename detection', () => {
 			'alter policy "old_things_tenant" on "new_things" rename to "new_things_tenant"',
 		);
 		// Nothing is dropped or recreated: the rename is the whole migration.
+		expect(sqls.join('\n')).not.toMatch(/drop |create /);
+	});
+
+	test('a name the author chose is not renamed, even when it starts with the old table name', () => {
+		const make = (name: string) =>
+			tbl(
+				name,
+				{ id: uuidPrimaryKey(), label: text().notNull() },
+				{
+					indexes: (c) => [
+						index(c.label).named('users_by_label'),
+						index(c.id, c.label),
+					],
+				},
+			);
+		const steps = diffSnapshots(snap([make('users')]), snap([make('people')]));
+		const sqls = sqlOf(steps);
+		expect(sqls).toContain('alter table "users" rename to "people"');
+		expect(sqls).toContain(
+			'alter index "users_id_label_idx" rename to "people_id_label_idx"',
+		);
+		expect(sqls.join('\n')).not.toContain('users_by_label');
 		expect(sqls.join('\n')).not.toMatch(/drop |create /);
 	});
 

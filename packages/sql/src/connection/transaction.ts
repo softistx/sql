@@ -1,8 +1,9 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { isRetryable, mapError, UsageError } from '../errors';
 import type { SchemaShape } from '../query/identity';
-import { markNested } from '../repository/tenant';
+import { bindTenant, type TenantTx, TxTenant } from '../repository/tenant';
 import type { SchemaNames } from '../schema';
+import { TENANT_SETTING } from '../tenant-setting';
 import {
 	type Instrument,
 	instrumentedQuery,
@@ -35,26 +36,34 @@ export interface TxContext {
 	readonly validate?: boolean | undefined;
 }
 
+/**
+ * `tenant` is the state of the transaction this handle belongs to (a savepoint
+ * handle shares its parent's); a top-level handle makes its own, from the
+ * `initial` tenant `db.transaction` set, if any.
+ */
 export function makeTx<S extends SchemaShape>(
 	handle: RawHandle,
 	context: TxContext,
 	depth = 0,
+	tenant?: TxTenant,
+	initialTenant?: string,
 ): Tx<S> {
 	let savepoints = 0;
-	// Statements and savepoints of one connection run one at a time: two
-	// savepoints interleaved would release or roll back each other, and a plain
-	// statement beside a scoped one would see its `app.tenant`. The inner Tx has
-	// its own queue, so code inside a savepoint that uses the inner handle does
-	// not wait on this one (using the outer handle there would).
+	// Savepoints of one connection run one at a time: two interleaved would
+	// release or roll back each other. Plain statements are not queued: one run
+	// in parallel with a savepoint runs inside it (PostgreSQL has one statement
+	// stream per connection). The inner Tx has its own queue, so a savepoint
+	// opened from inside a savepoint callback does not wait on this one (using
+	// the outer handle there would).
 	let queue: Promise<unknown> = Promise.resolve();
-	// Marks the async context of the unit this queue is running: a call to the
-	// same queue from inside it would wait for itself, so it is refused.
+	// Marks the async context of the savepoint this queue is running: a call to
+	// the same queue from inside it would wait for itself, so it is refused.
 	const running = new AsyncLocalStorage<true>();
 	const enqueue = <V>(unit: () => Promise<V>): Promise<V> => {
 		if (running.getStore() === true)
 			return Promise.reject(
 				new UsageError(
-					'A statement or transaction was issued on a transaction handle from inside its own savepoint callback, which would wait for itself: use the handle the savepoint callback receives.',
+					'A transaction was opened on a transaction handle from inside its own savepoint callback, which would wait for itself: use the handle the savepoint callback receives.',
 				),
 			);
 		const result = queue.then(() => running.run(true, unit));
@@ -67,21 +76,19 @@ export function makeTx<S extends SchemaShape>(
 			text: string,
 			params: readonly unknown[] = [],
 		) =>
-			enqueue(() =>
-				instrumentedQuery(
-					instrument,
-					{ text, params, inTransaction: true },
-					() => run<T>(handle, text, params),
-				),
+			instrumentedQuery(instrument, { text, params, inTransaction: true }, () =>
+				run<T>(handle, text, params),
 			),
 	};
+	const { state, setLocal } = tenantState(
+		handle,
+		executor.query,
+		tenant,
+		initialTenant,
+	);
 	const tx: Tx<S> = {
 		...makeOperations<S>({ executor, names, validate }, names, () => tx),
-		async setLocal(name, value) {
-			await enqueue(() =>
-				run(handle, 'select set_config($1, $2, true)', [name, String(value)]),
-			);
-		},
+		setLocal,
 		transaction(fn) {
 			return enqueue(() => {
 				const name = `sp_${depth + 1}_${++savepoints}`;
@@ -91,13 +98,17 @@ export function makeTx<S extends SchemaShape>(
 					async () => {
 						await run(handle, `savepoint ${name}`);
 						try {
-							const result = await fn(makeTx<S>(handle, context, depth + 1));
+							const result = await fn(
+								makeTx<S>(handle, context, depth + 1, state),
+							);
 							await run(handle, `release savepoint ${name}`);
 							return result;
 						} catch (error) {
 							await run(handle, `rollback to savepoint ${name}`).catch(
 								() => undefined,
 							);
+							// The rollback may have undone the tenant this savepoint set.
+							state.invalidate();
 							throw mapError(error);
 						}
 					},
@@ -105,7 +116,35 @@ export function makeTx<S extends SchemaShape>(
 			});
 		},
 	};
-	return markNested(tx);
+	return bindTenant(tx, state);
+}
+
+/**
+ * The tenant state of a transaction and its `setLocal`. Only `setLocal` and the
+ * `{ tenant }` option change `app.tenant`; raw SQL that does is not seen. The
+ * cache is cleared before and after the write, whatever the name's case.
+ */
+function tenantState(
+	handle: RawHandle,
+	query: TenantTx['query'],
+	tenant: TxTenant | undefined,
+	initialTenant: string | undefined,
+) {
+	const setConfig = async (name: string, value: string | number | boolean) => {
+		await run(handle, 'select set_config($1, $2, true)', [name, String(value)]);
+	};
+	const state =
+		tenant ?? new TxTenant({ query, setLocal: setConfig }, initialTenant);
+	const setLocal = async (name: string, value: string | number | boolean) => {
+		const tenantName = name.toLowerCase() === TENANT_SETTING.toLowerCase();
+		if (tenantName) state.invalidate();
+		try {
+			await setConfig(name, value);
+		} finally {
+			if (tenantName) state.invalidate();
+		}
+	};
+	return { state, setLocal };
 }
 
 const ISOLATION_LEVELS: readonly string[] = [

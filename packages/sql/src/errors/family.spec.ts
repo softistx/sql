@@ -19,6 +19,7 @@ const issue = { code: 'custom', path: ['a'], message: 'bad' } as never;
 describe('one error family', () => {
 	const samples = [
 		[new UsageError('x'), 'invalid-usage'],
+		[new UsageError('x', 'tenant-mismatch'), 'tenant-mismatch'],
 		[new ScopeError('x'), 'scope-required'],
 		[new InvalidCursorError(), 'invalid-cursor'],
 		[new RowValidationError(0, [issue]), 'row-validation'],

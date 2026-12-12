@@ -9,6 +9,7 @@ import {
 } from '../../schema';
 import { type ParamCtx, quote } from '../context';
 import { Expr } from '../expr';
+import { stringifyJson } from '../json-text';
 import { refsOf } from '../tables';
 
 /** Values for `set`: a value, or an expression such as `excluded(col)`. */
@@ -38,7 +39,7 @@ export function writeValue(
 ): string {
 	if (value instanceof Expr) return value.build(ctx);
 	if (column.meta.sqlType === 'jsonb' && value !== null) {
-		return `${ctx.push(JSON.stringify(value))}::text::jsonb`;
+		return `${ctx.push(stringifyJson(value))}::text::jsonb`;
 	}
 	return ctx.push(value);
 }

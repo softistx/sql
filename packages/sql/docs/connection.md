@@ -55,7 +55,7 @@ The transaction commits when the callback resolves and rolls back when it throws
 
 ### Savepoints
 
-A `tx.transaction(fn)` call is a savepoint. If `fn` throws, only its work is rolled back and the error is rethrown; the outer transaction stays usable when the caller catches it. Calls nest to any depth. Statements and savepoints of one `tx` run one at a time, in call order (a plain `tx.query` waits for a scoped call in flight, so it sees the transaction's tenant), so `Promise.all` over `tx.scoped(...)` and `tx.repository(...)` calls is safe; inside a savepoint callback use the `inner` handle you are given, never the outer `tx`: a statement or savepoint issued on the outer handle from inside its own callback would wait for itself, so it throws a `UsageError` at once instead of hanging. `tx.scoped(id)` and scoped repository calls restore the `app.tenant` the transaction had once their statement is done.
+A `tx.transaction(fn)` call is a savepoint. If `fn` throws, only its work is rolled back and the error is rethrown; the outer transaction stays usable when the caller catches it. Calls nest to any depth. Savepoints of one `tx` run one at a time, in call order, so two savepoints never release or roll back each other. Plain statements (`tx.query`, the builders, `setLocal`, a loader) are not queued: PostgreSQL runs one statement stream per connection, so a statement issued in parallel with a savepoint on the same `tx` runs inside that savepoint, and a failing savepoint rolls it back with the rest. Inside a savepoint callback use the `inner` handle you are given; a `tx.transaction(...)` issued on the outer handle from inside its own callback would wait for itself, so it throws a `UsageError` at once instead of hanging. For the same reason, never await, inside a savepoint callback, a savepoint or an atomic repository call (`update`, `softDelete`, …) that was started on the outer `tx` after the callback began: it queues behind the callback. The tenant changes only through `tx.setLocal('app.tenant', …)` or the `{ tenant }` option, never through raw SQL, which the tenant cache would not see.
 
 ```ts
 await db.transaction(async (tx) => {
@@ -85,6 +85,8 @@ await db.transaction(
 await db.transaction(async (tx) => tx.find(orders), { tenant: organisationId });
 ```
 
+**One transaction serves one tenant.** The first `tx.scoped(id)` or scoped repository call on a transaction with no tenant sets it (`set_config(..., true)`, once) and it stays for the rest of the transaction, savepoints included. A call for the same tenant does nothing. A call for another tenant throws a `UsageError` with the code [`tenant-mismatch`](troubleshooting.md#tenant-mismatch): open a second transaction for the second tenant. Nothing is switched back and forth, so no savepoint or restore is involved, and `Promise.all` over scoped calls of one tenant is safe. `db.scoped(id)` on the db itself opens a transaction of its own per statement, as before.
+
 `tx.setLocal(name, value)` runs `select set_config(name, value, true)` for any other setting; name and value are bound and the setting ends with the transaction. Without a tenant, a query on a tenant table raises [`tenant-not-set`](troubleshooting.md#tenant-not-set).
 
 ## Errors
@@ -104,7 +106,7 @@ A failure reported by the server is rethrown as a `DatabaseError` subclass; the 
 | `VersionConflictError` | `version-conflict` | none (raised by repositories) |
 | `DatabaseError` | `database-error` | any other |
 
-The package's own errors (`ScopeError`, `InvalidCursorError`, `UsageError`, `RowValidationError`, `MigrationError`) share the base `SqlError` and have codes too (`scope-required`, `invalid-cursor`, `invalid-usage`, `row-validation`, `checksum-mismatch`, `missing-file`, `out-of-order`, `duplicate-id`, `migration-failed`).
+The package's own errors (`ScopeError`, `InvalidCursorError`, `UsageError`, `RowValidationError`, `MigrationError`) share the base `SqlError` and have codes too (`scope-required`, `invalid-cursor`, `invalid-usage`, `tenant-mismatch`, `row-validation`, `checksum-mismatch`, `missing-file`, `out-of-order`, `duplicate-id`, `migration-failed`).
 
 Fields: `code`, `sqlState`, `constraint`, `table`, `column`, `columns` (the key columns of a unique or foreign key violation), `detail`.
 

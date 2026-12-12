@@ -6,7 +6,7 @@ import { FindFirst, FindQuery } from '../relations/find';
 import { createLoader, type LoaderOptions } from '../relations/loader';
 import type { FindSpec, NodeSpec } from '../relations/spec';
 import type { RepoHost, RepoTx } from '../repository/repository';
-import { isNested, withTenant } from '../repository/tenant';
+import { inTenant } from '../repository/tenant';
 import { type AnyTable, type ColRef, metaOf } from '../schema';
 import type { Operations } from './operations';
 import type { Executor } from './types';
@@ -23,9 +23,10 @@ export interface ScopeHost extends RepoHost {
 }
 
 /**
- * The reads of one tenant: each statement runs in a transaction (a savepoint
- * inside a `Tx`) that sets `app.tenant` for row-level security, and filters the
- * tenant column of the root table and of every related tenant table in code.
+ * The reads of one tenant: each statement runs in a transaction of its own on a
+ * db, or on the `Tx` itself, whose one tenant it sets or checks (`tenant-mismatch`),
+ * for row-level security, and filters the tenant column of the root table and of
+ * every related tenant table in code.
  */
 export function makeScoped(
 	runtime: Runtime,
@@ -37,14 +38,11 @@ export function makeScoped(
 		...runtime,
 		executor: {
 			query: (text, params = []) => {
-				const owner = host();
-				return owner.transaction((tx) =>
-					withTenant(
-						tx,
-						tenantId,
-						isNested(owner),
-						() => tx.query(text, params) as Promise<never[]>,
-					),
+				return inTenant(
+					host(),
+					tenantId,
+					false,
+					(tx) => tx.query(text, params) as Promise<never[]>,
 				);
 			},
 		},

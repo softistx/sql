@@ -117,13 +117,14 @@ PostgreSQL only, Bun only.
 - Database: `createDb`, then on a `Db` or a `Tx`: `select`, `insert`, `update`, `delete`, `sql`, `find`, `findFirst`, `loader`, `repository`, `scoped`, `query`. `Db` adds `transaction` and `close`; `Tx` adds `setLocal`.
 - Expressions: `eq ne gt gte lt lte between like ilike isNull isNotNull inArray notInArray exists and or not`, `count countDistinct sum avg min max`, `json*` and `matches`, `rank`, `excluded`, `cte`.
 - Relations: `relations`, with `one` and `many`.
-- Errors: every error extends `SqlError` with a stable `code`. `isSqlError(error, code)` narrows to the class of that code, `isRetryable`; `DatabaseError` and its subclasses, `VersionConflictError`, `TenantNotSetError`, `ScopeError`, `InvalidCursorError`, `RowValidationError`, `MigrationError`, and `UsageError` (`invalid-usage`) for misuse.
+- Errors: every error extends `SqlError` with a stable `code`. `isSqlError(error, code)` narrows to the class of that code, `isRetryable`; `DatabaseError` and its subclasses, `VersionConflictError`, `TenantNotSetError`, `ScopeError`, `InvalidCursorError`, `RowValidationError`, `MigrationError`, and `UsageError` (`invalid-usage`, `tenant-mismatch`) for misuse.
 
 ## Traps
 
 Each is a [troubleshooting](https://github.com/softistx/sql/blob/develop/packages/sql/docs/troubleshooting.md) entry.
 
 - **`tenant-not-set`**: a tenant table was queried with no tenant. Use `db.transaction(fn, { tenant })`, `db.scoped(tenant)` or a scoped repository.
+- **`tenant-mismatch`**: one transaction serves one tenant; `tx.scoped(b)` on a transaction that serves `a` throws. Use one transaction per tenant.
 - **The app role must not be a superuser or hold `BYPASSRLS`**, or row-level security does nothing.
 - **`update` and `delete` need a `where`**, or `.everyRow()` to mean every row (`.all()` always runs the statement and returns its rows).
 - **`numeric` is a string** and `bigint` a `bigint`: no precision is lost, so do not expect a `number`.

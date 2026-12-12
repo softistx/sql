@@ -97,7 +97,7 @@ The scope value is added to the statement and is part of the cache key, so two t
 
 ## Scoped reads: `db.scoped(tenantId)`
 
-`db.scoped(tenantId)` (and `tx.scoped(tenantId)`) returns `find`, `findFirst` and `loader`, typed like the db's own. Each statement runs in a transaction (a savepoint inside a `Tx`) that sets `app.tenant`, so row-level security passes with no manual `setLocal`, and it filters the tenant column in code as well: on the root table and on every related tenant table, many-to-many join tables included. Tables without a tenant are left alone, and the scoped `loader` adds its tenant scope on its own.
+`db.scoped(tenantId)` (and `tx.scoped(tenantId)`) returns `find`, `findFirst` and `loader`, typed like the db's own. On the db each statement runs in a transaction of its own that sets `app.tenant`; on a `Tx` it runs on that transaction, whose one tenant it sets or checks ([`tenant-mismatch`](troubleshooting.md#tenant-mismatch)), so row-level security passes with no manual `setLocal`, and it filters the tenant column in code as well: on the root table and on every related tenant table, many-to-many join tables included. Tables without a tenant are left alone, and the scoped `loader` adds its tenant scope on its own.
 
 ```ts
 import { eq } from '@softistx/sql';
@@ -111,7 +111,7 @@ await db.transaction(async (tx) => tx.scoped(organisationId).find(orders));
 
 - An empty tenant id throws `ScopeError`: [`scoped() needs a tenant id`](troubleshooting.md#scoped-needs-a-tenant-id).
 - Plain `db.find` on a tenant table stays available for code that relies on row-level security alone. It needs `app.tenant` set by `db.transaction(fn, { tenant })` or `tx.setLocal`, or it fails with [`tenant-not-set`](troubleshooting.md#tenant-not-set).
-- Inside a `Tx`, `tx.scoped` leaves `app.tenant` set for the rest of that transaction, as a scoped repository does.
+- One transaction serves one tenant: inside a `Tx`, `tx.scoped(id)` sets `app.tenant` for the rest of that transaction (as a scoped repository does), and a scoped call for another tenant throws `tenant-mismatch`.
 
 ## Limits
 

@@ -28,11 +28,11 @@ The added columns are part of `Row`, `Insert` and `Update`. Declaring one yourse
 
 ## Scope
 
-- `repo.scoped(tenantId, actor?)` runs every call in a transaction (a savepoint when the repository was built over a `Tx`) that first runs `set_config('app.tenant', id, true)`, and adds `tenant = id` to the query. Inserts fill the tenant column; giving another tenant throws `ScopeError`.
+- `repo.scoped(tenantId, actor?)` runs every call in a transaction (on the `Tx` itself when the repository was built over one) that first sets `app.tenant` (`set_config(..., true)`), and adds `tenant = id` to the query. Inserts fill the tenant column; giving another tenant throws `ScopeError`.
 - A repository over a tenant table refuses unscoped calls with `ScopeError`. `repo.unscoped(actor?)` is the explicit opt-out (admin jobs, migrations). It still obeys RLS for the connection's role.
 - `repo.scoped` on a table with no tenant option throws `ScopeError`, and so does an empty tenant id.
 - `repo.withActor(actor)` stamps an actor on a repository that has no tenant.
-- A scoped call on a repository built over a `Tx` puts back the transaction's previous `app.tenant` when it ends, so a plain statement that follows still runs under the tenant the transaction had. A table without a tenant column opens no transaction for a single statement.
+- One transaction serves one tenant. A scoped call on a repository built over a `Tx` sets `app.tenant` when the transaction has none, and it stays; the same tenant again does nothing; another tenant throws `UsageError` with the code [`tenant-mismatch`](troubleshooting.md#tenant-mismatch). A table without a tenant column opens no transaction for a single statement.
 
 ```ts
 const admin = db.repository(customers).unscoped(userId); // every tenant, on purpose
@@ -111,4 +111,4 @@ Limits:
 
 - The `indexes` callback of `table()` sees only the declared columns, not the option columns.
 - For tenant-filtered reads of relation trees use `db.scoped(tenantId)` ([relations](relations.md#scoped-reads-dbscopedtenantid)).
-- A repository needs exactly one primary key column.
+- A repository needs exactly one primary key column. For a composite key `IdOf<T>` is `never`, so `findById`, `update` and the deletes refuse it at the type level: go through `where` instead.

@@ -8,6 +8,7 @@ import {
 	outbox,
 	pgListener,
 } from './index';
+import { listenerWith } from './relay/listener';
 
 const dbs = await createTestDatabases({ schema: { outbox } });
 
@@ -283,5 +284,20 @@ describe.skipIf(!dbs.available)('outbox', () => {
 			"select indexdef as def from pg_indexes where tablename = 'outbox' and indexdef like '%created_at, id%'",
 		);
 		expect(idx?.def).toContain('sent_at IS NULL');
+	});
+});
+
+describe('pgListener', () => {
+	test('a failed listen rejects (and closes its client)', async () => {
+		let closed = 0;
+		await expect(
+			listenerWith(() => ({
+				listen: () => Promise.reject(new Error('refused')),
+				close: async () => {
+					closed++;
+				},
+			}))('postgres://unused')('channel', () => {}),
+		).rejects.toThrow('refused');
+		expect(closed).toBe(1);
 	});
 });
