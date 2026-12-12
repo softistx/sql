@@ -108,9 +108,6 @@ export function makeTx<S extends SchemaShape>(
 	return markNested(tx);
 }
 
-/** The setting the tenant policies read (see `TENANT_SETTING` in the migrate subpath). */
-export const TENANT_SETTING = 'app.tenant';
-
 const ISOLATION_LEVELS: readonly string[] = [
 	'read committed',
 	'repeatable read',

@@ -14,10 +14,10 @@ import {
 	unique,
 	uuid,
 	uuidPrimaryKey,
-} from '../schema';
-import { orders, organizations } from '../schema/fixtures';
-import { diffSnapshots, parseRename, renderSteps } from './diff';
-import { emptySnapshot, serializeSnapshot, snapshotOf } from './snapshot';
+} from '../../schema';
+import { orders, organizations } from '../../schema/fixtures';
+import { emptySnapshot, serializeSnapshot, snapshotOf } from '../snapshot';
+import { diffSnapshots, parseRename, renderSteps } from './index';
 
 /** A table with a forced name, so a spec need not export it from a schema module. */
 const tbl = <const C extends ColumnMap>(

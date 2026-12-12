@@ -30,6 +30,38 @@ interface Batch<R> {
 	readonly failures: ((error: unknown) => void)[];
 }
 
+/** Runs one batch: a single `key = any(...)` statement, its rows handed to the waiting lookups. */
+async function runBatch<R, V, S>(
+	fetch: (where: Expr) => Promise<unknown[]>,
+	key: ColRef<unknown, string, V, boolean>,
+	scope: LoaderScope<S> | undefined,
+	batch: Batch<R>,
+): Promise<void> {
+	try {
+		const keys = [...batch.keys.values()];
+		let where = inArray(key as ColRef<unknown, string, unknown, boolean>, keys);
+		if (scope)
+			where = and(
+				where,
+				eq(
+					scope.column as ColRef<unknown, string, unknown, boolean>,
+					batch.scopeValue,
+				),
+			);
+		const rows = (await fetch(where)) as R[];
+		const grouped = new Map<string, R[]>();
+		for (const row of rows) {
+			const k = norm((row as Record<string, unknown>)[key.key]);
+			grouped.set(k, [...(grouped.get(k) ?? []), row]);
+		}
+		for (const [k, resolvers] of batch.waiting) {
+			for (const resolve of resolvers) resolve(grouped.get(k) ?? []);
+		}
+	} catch (error) {
+		for (const fail of batch.failures) fail(error);
+	}
+}
+
 /**
  * A per-request loader: lookups of the same tick are batched into one
  * `key = any($1)` statement and deduplicated. The tenant scope value is part of
@@ -51,34 +83,9 @@ export function createLoader<R, V, S = never>(
 		return typeof v === 'function' ? (v as () => unknown)() : v;
 	};
 
-	async function dispatch(scopeKey: string, batch: Batch<R>) {
+	function dispatch(scopeKey: string, batch: Batch<R>): Promise<void> {
 		batches.delete(scopeKey);
-		try {
-			const keys = [...batch.keys.values()];
-			let where = inArray(
-				key as ColRef<unknown, string, unknown, boolean>,
-				keys,
-			);
-			if (scope)
-				where = and(
-					where,
-					eq(
-						scope.column as ColRef<unknown, string, unknown, boolean>,
-						batch.scopeValue,
-					),
-				);
-			const rows = (await fetch(where)) as R[];
-			const grouped = new Map<string, R[]>();
-			for (const row of rows) {
-				const k = norm((row as Record<string, unknown>)[key.key]);
-				grouped.set(k, [...(grouped.get(k) ?? []), row]);
-			}
-			for (const [k, resolvers] of batch.waiting) {
-				for (const resolve of resolvers) resolve(grouped.get(k) ?? []);
-			}
-		} catch (error) {
-			for (const fail of batch.failures) fail(error);
-		}
+		return runBatch(fetch, key, scope, batch);
 	}
 
 	function lookup(value: V): Promise<R[]> {

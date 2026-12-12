@@ -11,20 +11,10 @@ import {
 	type SelectStart,
 	type UpdateQuery,
 } from '../query';
-import {
-	type AnyTable,
-	type ColRef,
-	metaOf,
-	type Row,
-	type SchemaNames,
-} from '../schema';
+import type { AnyTable, ColRef, Row, SchemaNames } from '../schema';
 import { cascade } from './cascade';
-import {
-	decodeCursor,
-	encodeCursor,
-	keysetAfter,
-	type OrderColumn,
-} from './cursor';
+import { connectionPage, planConnection } from './connection';
+import type { OrderColumn } from './cursor';
 import { type Facts, factsOf, managedKeys, touch } from './facts';
 import { isNested, type TenantTx, withTenant } from './tenant';
 import type {
@@ -422,72 +412,24 @@ export class Repository<T extends AnyTable> {
 
 	/** A Relay-style page: opaque cursors over the order columns and the primary key. */
 	async connection(options: ConnectionOptions<T>): Promise<Connection<T>> {
-		const { first, last, after, before } = options;
-		if ((first === undefined) === (last === undefined))
-			throw new UsageError('connection needs exactly one of first and last');
-		if (first !== undefined && before !== undefined)
-			throw new UsageError('first goes with after, not before');
-		if (last !== undefined && after !== undefined)
-			throw new UsageError('last goes with before, not after');
-		const size = (first ?? last) as number;
-		if (!Number.isInteger(size) || size < 0)
-			throw new UsageError('first and last are non-negative integers');
-		const forward = first !== undefined;
-		const f = this.f;
-		const wanted = this.order(options.orderBy);
-		const declared = metaOf(this.table).columns;
-		for (const o of wanted)
-			if (declared[o.key]?.meta.notNull !== true)
-				throw new UsageError(
-					`${f.name}.${o.key} is nullable: a connection orders by not null columns`,
-				);
-		const columns: OrderColumn[] = [...wanted];
-		if (!columns.some((c) => c.key === f.pk))
-			columns.push({
-				key: f.pk,
-				ref: f.ref(f.pk),
-				dir: columns[columns.length - 1]?.dir ?? 'asc',
-			});
-		const effective = columns.map((c) => ({
-			...c,
-			dir: forward
-				? c.dir
-				: c.dir === 'asc'
-					? ('desc' as const)
-					: ('asc' as const),
-		}));
-		const cursor = forward ? after : before;
-		const keyset =
-			cursor === undefined
-				? undefined
-				: keysetAfter(effective, decodeCursor(cursor, columns.length));
+		const plan = planConnection(
+			this.f,
+			this.table,
+			() => this.order(options.orderBy),
+			options,
+		);
 		return this.exec(async (ex) => {
 			const found = await this.rows(
 				ex,
 				and(
 					this.visible(options.withDeleted),
 					this.condition(options.where),
-					keyset,
+					plan.keyset,
 				),
-				effective,
-				size + 1,
+				plan.effective,
+				plan.size + 1,
 			);
-			const more = found.length > size;
-			const page = found.slice(0, size);
-			if (!forward) page.reverse();
-			const edges = page.map((node) => ({
-				node,
-				cursor: encodeCursor(columns.map((c) => (node as Rec)[c.key])),
-			}));
-			return {
-				edges,
-				pageInfo: {
-					hasNextPage: forward ? more : before !== undefined,
-					hasPreviousPage: forward ? after !== undefined : more,
-					startCursor: edges[0]?.cursor ?? null,
-					endCursor: edges[edges.length - 1]?.cursor ?? null,
-				},
-			};
+			return connectionPage(found as Rec[], plan, options) as Connection<T>;
 		});
 	}
 }
