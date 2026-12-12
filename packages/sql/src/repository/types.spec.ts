@@ -1,6 +1,7 @@
 import { describe, expectTypeOf, test } from 'bun:test';
 import { integer, type Row, table, text, uuid } from '../schema';
 import type { notes, projects } from './fixtures';
+import type { Repository } from './repository';
 import type { IdOf, RepoInsert, RepoUpdate, Where } from './types';
 
 describe('repository types (checked by bun check)', () => {
@@ -51,6 +52,10 @@ describe('repository types (checked by bun check)', () => {
 			role: text(),
 		});
 		expectTypeOf<IdOf<typeof memberships>>().toEqualTypeOf<never>();
+		const refuse = (repo: Repository<typeof memberships>) =>
+			// @ts-expect-error a composite key has no id: go through `where`
+			repo.findById('00000000-0000-4000-8000-000000000000');
+		expectTypeOf(refuse).toBeFunction();
 	});
 
 	test('a where value is never undefined', () => {

@@ -8,6 +8,7 @@ import {
 	outbox,
 	pgListener,
 } from './index';
+import { listenerWith } from './relay/listener';
 
 const dbs = await createTestDatabases({ schema: { outbox } });
 
@@ -290,12 +291,12 @@ describe('pgListener', () => {
 	test('a failed listen rejects (and closes its client)', async () => {
 		let closed = 0;
 		await expect(
-			pgListener('postgres://unused', () => ({
+			listenerWith(() => ({
 				listen: () => Promise.reject(new Error('refused')),
 				close: async () => {
 					closed++;
 				},
-			}))('channel', () => {}),
+			}))('postgres://unused')('channel', () => {}),
 		).rejects.toThrow('refused');
 		expect(closed).toBe(1);
 	});

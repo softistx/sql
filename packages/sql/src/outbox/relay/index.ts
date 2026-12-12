@@ -1,6 +1,7 @@
 import { SQL } from 'bun';
 import { drain } from './claim';
 import { createRelayContext } from './context';
+import { listenerWith } from './listener';
 import { purge } from './schedule';
 import { start } from './start';
 import { stop } from './stop';
@@ -14,23 +15,10 @@ export type {
 } from './types';
 
 /** A LISTEN on its own connection (Bun.SQL), closed by the returned function. */
-export function pgListener(
-	url: string,
-	/** How the client is made; a seam for specs. */
-	connect: (url: string) => Pick<SQL, 'listen' | 'close'> = (target) =>
-		new SQL({ url: target, max: 1, adapter: 'postgres' }),
-): Listener {
-	return async (channel, onNotify) => {
-		const sql = connect(url);
-		try {
-			await sql.listen(channel, () => onNotify());
-		} catch (error) {
-			// The client is not handed back, so nobody else can close it.
-			await sql.close().catch(() => undefined);
-			throw error;
-		}
-		return () => sql.close();
-	};
+export function pgListener(url: string): Listener {
+	return listenerWith(
+		(target) => new SQL({ url: target, max: 1, adapter: 'postgres' }),
+	)(url);
 }
 
 export interface OutboxRelay {
