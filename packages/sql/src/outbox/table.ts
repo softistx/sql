@@ -34,7 +34,9 @@ export const outbox = table(
 	},
 	{
 		indexes: (c) => [
-			index(c.availableAt).filter(
+			// The relay's claim: `where sent_at is null and failed_at is null and
+			// available_at <= now() order by created_at, id limit n`.
+			index(c.createdAt, c.id).filter(
 				sqlExpr('sent_at is null and failed_at is null'),
 			),
 			// The relay's purge of sent rows.

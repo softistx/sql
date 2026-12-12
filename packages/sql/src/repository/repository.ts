@@ -26,9 +26,11 @@ import {
 	type OrderColumn,
 } from './cursor';
 import { type Facts, factsOf, managedKeys, touch } from './facts';
+import { isNested, type TenantTx, withTenant } from './tenant';
 import type {
 	Connection,
 	ConnectionOptions,
+	IdOf,
 	ReadOptions,
 	RepoFindOptions,
 	RepoInsert,
@@ -37,9 +39,6 @@ import type {
 	UpdateOptions,
 	Where,
 } from './types';
-
-/** The setting the tenant policies read (see `TENANT_SETTING` in the migrate subpath). */
-const TENANT_SETTING = 'app.tenant';
 
 interface Scope {
 	readonly tenantId?: string | undefined;
@@ -66,9 +65,7 @@ export interface RepoOps {
 	delete<T extends AnyTable>(table: T): DeleteQuery<T>;
 }
 
-export interface RepoTx extends RepoOps {
-	setLocal(name: string, value: string | number | boolean): Promise<void>;
-}
+export interface RepoTx extends RepoOps, TenantTx {}
 
 /** What a repository runs on: a db (or a transaction, where it opens a savepoint). */
 export interface RepoHost extends RepoOps {
@@ -118,7 +115,16 @@ export class Repository<T extends AnyTable> {
 		return this.with({ ...this.scope, actor });
 	}
 
-	private async exec<R>(fn: (ex: RepoTx) => Promise<R>): Promise<R> {
+	/**
+	 * Runs `fn` on the db. A tenant table opens a transaction to set
+	 * `app.tenant`; `atomic` opens one too for a call of several statements
+	 * (a conflict check, a cascade). A single statement on a table without a
+	 * tenant runs on the db directly.
+	 */
+	private async exec<R>(
+		fn: (ex: RepoOps) => Promise<R>,
+		atomic = false,
+	): Promise<R> {
 		const tenantId = this.scope.tenantId;
 		if (
 			this.f.tenant !== undefined &&
@@ -128,10 +134,11 @@ export class Repository<T extends AnyTable> {
 			throw new ScopeError(
 				`${this.f.name} is a tenant table: use scoped(tenantId), or unscoped() on purpose`,
 			);
+		if (!atomic && (this.f.tenant === undefined || tenantId === undefined))
+			return fn(this.db);
 		return this.db.transaction(async (tx) => {
-			if (this.f.tenant !== undefined && tenantId !== undefined)
-				await tx.setLocal(TENANT_SETTING, tenantId);
-			return fn(tx);
+			if (this.f.tenant === undefined || tenantId === undefined) return fn(tx);
+			return withTenant(tx, tenantId, isNested(this.db), () => fn(tx));
 		});
 	}
 
@@ -154,9 +161,13 @@ export class Repository<T extends AnyTable> {
 		if (where === undefined) return undefined;
 		if (where instanceof Expr) return where;
 		return and(
-			...Object.entries(where as Rec)
-				.filter(([, v]) => v !== undefined)
-				.map(([key, value]) => eq(this.f.ref(key), value as never)),
+			...Object.entries(where as Rec).map(([key, value]) => {
+				if (value === undefined)
+					throw new UsageError(
+						`${this.f.name}: where.${key} is undefined, which would match any row: pass null for "is null", or leave the key out`,
+					);
+				return eq(this.f.ref(key), value as never);
+			}),
 		);
 	}
 
@@ -184,7 +195,7 @@ export class Repository<T extends AnyTable> {
 	}
 
 	findById(
-		id: unknown,
+		id: IdOf<T>,
 		options: ReadOptions<T> = {},
 	): Promise<Row<T> | undefined> {
 		return this.exec(async (ex) => {
@@ -276,7 +287,7 @@ export class Repository<T extends AnyTable> {
 	 * no visible row has this id.
 	 */
 	async update(
-		id: unknown,
+		id: IdOf<T>,
 		patch: RepoUpdate<T>,
 		options: UpdateOptions = {},
 	): Promise<Row<T> | undefined> {
@@ -320,11 +331,11 @@ export class Repository<T extends AnyTable> {
 				options.expectedVersion,
 				(current as Rec)['version'] as number,
 			);
-		});
+		}, true);
 	}
 
 	/** Marks the row deleted, and the rows below it through cascading keys. */
-	softDelete(id: unknown): Promise<Row<T> | undefined> {
+	softDelete(id: IdOf<T>): Promise<Row<T> | undefined> {
 		const f = this.f;
 		if (!f.softDelete)
 			throw new UsageError(
@@ -348,11 +359,11 @@ export class Repository<T extends AnyTable> {
 			if (row === undefined) return undefined;
 			await cascade(this.cascadeContext(ex, at), this.table, [id], false);
 			return row;
-		});
+		}, true);
 	}
 
 	/** Brings a soft-deleted row back, with the children deleted by the same call. */
-	restore(id: unknown): Promise<Row<T> | undefined> {
+	restore(id: IdOf<T>): Promise<Row<T> | undefined> {
 		const f = this.f;
 		if (!f.softDelete)
 			throw new UsageError(
@@ -384,11 +395,11 @@ export class Repository<T extends AnyTable> {
 				.all()) as unknown as Row<T>[];
 			await cascade(this.cascadeContext(ex, at), this.table, [id], true);
 			return row;
-		});
+		}, true);
 	}
 
 	/** Removes the row for good (soft-deleted ones too); the database applies its cascades. */
-	hardDelete(id: unknown): Promise<boolean> {
+	hardDelete(id: IdOf<T>): Promise<boolean> {
 		const f = this.f;
 		return this.exec(async (ex) => {
 			const rows = await ex

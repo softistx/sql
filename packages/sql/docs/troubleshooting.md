@@ -209,6 +209,27 @@ await db.delete(orderLines).everyRow(); // every row, on purpose
 
 `.all()` keeps one meaning everywhere: run the statement and return its rows.
 
+A condition that reduces to `true` is refused the same way: `where(and())`, `and(undefined, undefined)` (every optional filter left out) or `notInArray(col, [])`. Guard the call, or add `.everyRow()` when every row is the point:
+
+```ts
+import { and, eq } from '@softistx/sql';
+
+declare const status: 'paid' | undefined;
+const filter = and(status ? eq(orders.status, status) : undefined);
+if (filter.matchesAll) throw new Error('refusing to cancel every order');
+await db.update(orders).set({ status: 'cancelled' }).where(filter);
+```
+
+### `<table>: where.<column> is undefined, which would match any row`
+
+`UsageError` from a repository's `findOne`, `find` or `connection`. An object `where` holds equalities, and `{ email: undefined }` would have dropped the filter and matched any row. Pass the value, `null` for `is null`, or leave the key out on purpose:
+
+```ts
+declare const repo: ReturnType<typeof db.repository<typeof customers>>;
+declare const wanted: string | undefined;
+const customer = wanted === undefined ? undefined : await repo.findOne({ email: wanted });
+```
+
 ### `insert needs values(...)` and `set(...) needs at least one value`
 
 Add `.values(row)` to the insert, or at least one column to `.set({...})`.
@@ -269,7 +290,7 @@ Make the maps differ: a column of its own (`archivedAt`), or keep a single table
 
 ### `RowValidationError`
 
-Outside production, a row did not match the schema derived from its table, `index` is the row and `issues` the Zod issues. The database holds a value the schema forbids (a jsonb document written by another version of the app, a changed enum). Fix the data or the schema. To skip the check: `createDb({ validate: false })`, `setRowValidation(false)` or `.all({ validate: false })`.
+Outside production, a row did not match the schema derived from its table, `index` is the row and `issues` the Zod issues. The database holds a value the schema forbids (a jsonb document written by another version of the app, a changed enum). When the rows came from an insert, update or delete with `returning`, the message says whether the write was committed (the statement ran outside a transaction) or still belongs to the current transaction, and `error.write` is `'committed'` or `'uncommitted'`. Fix the data or the schema. To skip the check: `createDb({ validate: false })`, `setRowValidation(false)` or `.all({ validate: false })`.
 
 ## Migrations
 
@@ -336,6 +357,8 @@ const port = redisQueuePort({ queues: { 'order-confirmed': orderQueue, mails: ma
 ```sql
 update outbox set failed_at = null, attempts = 0 where failed_at is not null and topic = 'order-confirmed';
 ```
+
+A topic named like an `Object.prototype` member (`toString`) is looked up as an own key only, so it fails the same way unless you registered it.
 
 ### Messages are delayed by seconds
 

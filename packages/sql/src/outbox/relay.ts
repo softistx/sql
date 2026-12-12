@@ -107,6 +107,9 @@ export function createOutboxRelay(options: OutboxRelayOptions): OutboxRelay {
 	let unlisten: (() => Promise<void>) | undefined;
 	let current: Promise<unknown> = Promise.resolve();
 	let pending = false;
+	let starting: Promise<void> | undefined;
+	/** Bumped by `stop()`: a `start()` still subscribing sees it changed and unsubscribes. */
+	let epoch = 0;
 
 	const report = (error: unknown, record?: OutboxRecord) => {
 		try {
@@ -134,10 +137,7 @@ export function createOutboxRelay(options: OutboxRelayOptions): OutboxRelay {
 					id: row.id,
 					topic: row.topic,
 					key: row.key,
-					payload:
-						typeof row.payload === 'string'
-							? JSON.parse(row.payload)
-							: row.payload,
+					payload: row.payload,
 					attempts: row.attempts,
 				};
 				try {
@@ -169,14 +169,18 @@ export function createOutboxRelay(options: OutboxRelayOptions): OutboxRelay {
 			return { claimed: rows.length, sent };
 		});
 
-	const flush = async (): Promise<number> => {
+	/** Drains in batches while `proceed` holds: a stop ends the loop after the batch in progress. */
+	const drain = async (proceed: () => boolean): Promise<number> => {
 		let total = 0;
-		for (;;) {
+		while (proceed()) {
 			const { claimed, sent } = await cycle();
 			total += sent;
-			if (claimed < batchSize) return total;
+			if (claimed < batchSize) break;
 		}
+		return total;
 	};
+
+	const flush = (): Promise<number> => drain(() => true);
 
 	const purge = async (proceed?: () => boolean): Promise<number> => {
 		if (purgeAfterMs === false) return 0;
@@ -214,7 +218,7 @@ export function createOutboxRelay(options: OutboxRelayOptions): OutboxRelay {
 			while (running && pending) {
 				pending = false;
 				try {
-					await flush();
+					await drain(() => running);
 				} catch (error) {
 					report(error);
 				}
@@ -227,16 +231,29 @@ export function createOutboxRelay(options: OutboxRelayOptions): OutboxRelay {
 	return {
 		flush,
 		purge: () => purge(),
-		async start() {
-			if (running) return;
-			running = true;
-			if (options.listener !== undefined)
-				unlisten = await options.listener(channel, wake);
-			wake();
+		start() {
+			if (running) return Promise.resolve();
+			if (starting) return starting;
+			const mine = ++epoch;
+			starting = (async () => {
+				const off = await options.listener?.(channel, wake);
+				if (epoch !== mine) {
+					await off?.().catch(() => undefined);
+					return;
+				}
+				unlisten = off;
+				running = true;
+				wake();
+			})().finally(() => {
+				starting = undefined;
+			});
+			return starting;
 		},
 		async stop() {
+			epoch++;
 			running = false;
 			clearTimeout(timer);
+			await starting?.catch(() => undefined);
 			const off = unlisten;
 			unlisten = undefined;
 			await off?.().catch(() => undefined);

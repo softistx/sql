@@ -1,5 +1,13 @@
 import type { Expr } from '../query';
-import type { AnyTable, Insert, Row, tableMeta, Update } from '../schema';
+import type {
+	AnyTable,
+	ColumnsOf,
+	Insert,
+	PrimaryKeys,
+	Row,
+	tableMeta,
+	Update,
+} from '../schema';
 
 type Prettify<T> = { [K in keyof T]: T[K] } & {};
 
@@ -10,8 +18,18 @@ export type RepoOrderBy<T extends AnyTable> =
 	| RowKey<T>
 	| readonly [RowKey<T>, 'asc' | 'desc'];
 
-/** A condition built with the query builder, or equalities on columns (`null` matches `is null`). */
-export type Where<T extends AnyTable> = Expr | Partial<Row<T>>;
+/**
+ * A condition built with the query builder, or equalities on columns (`null`
+ * matches `is null`). A value is never `undefined`: an `undefined` throws
+ * `UsageError`, since dropping it would widen the match.
+ */
+export type Where<T extends AnyTable> =
+	| Expr
+	| { [K in RowKey<T>]?: Exclude<Row<T>[K], undefined> };
+
+/** The type of a table's primary-key column: what `findById`, `update` and the deletes take. */
+export type IdOf<T extends AnyTable> = Row<T>[PrimaryKeys<ColumnsOf<T>> &
+	keyof Row<T>];
 
 /** The key of a table's tenant column (`never` when it has none). */
 export type TenantOf<T extends AnyTable> = NonNullable<

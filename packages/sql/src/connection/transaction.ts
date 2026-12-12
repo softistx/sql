@@ -1,5 +1,6 @@
-import { isRetryable, mapError } from '../errors';
+import { isRetryable, mapError, UsageError } from '../errors';
 import type { SchemaShape } from '../query/identity';
+import { markNested } from '../repository/tenant';
 import type { SchemaNames } from '../schema';
 import {
 	type Instrument,
@@ -39,6 +40,15 @@ export function makeTx<S extends SchemaShape>(
 	depth = 0,
 ): Tx<S> {
 	let savepoints = 0;
+	// Savepoints of one connection run one at a time: two interleaved would
+	// release or roll back each other. The inner Tx has its own queue, so code
+	// inside a savepoint that opens another on it does not wait on this one.
+	let queue: Promise<unknown> = Promise.resolve();
+	const enqueue = <V>(unit: () => Promise<V>): Promise<V> => {
+		const result = queue.then(unit);
+		queue = result.catch(() => undefined);
+		return result;
+	};
 	const { names, instrument, validate } = context;
 	const executor = {
 		query: <T = Record<string, unknown>>(
@@ -57,37 +67,49 @@ export function makeTx<S extends SchemaShape>(
 				String(value),
 			]);
 		},
-		async transaction(fn) {
-			const name = `sp_${depth + 1}_${++savepoints}`;
-			return instrumentedTransaction(
-				instrument,
-				{ kind: 'savepoint', attempt: 1 },
-				async () => {
-					await run(handle, `savepoint ${name}`);
-					try {
-						const result = await fn(makeTx<S>(handle, context, depth + 1));
-						await run(handle, `release savepoint ${name}`);
-						return result;
-					} catch (error) {
-						await run(handle, `rollback to savepoint ${name}`).catch(
-							() => undefined,
-						);
-						throw mapError(error);
-					}
-				},
-			);
+		transaction(fn) {
+			return enqueue(() => {
+				const name = `sp_${depth + 1}_${++savepoints}`;
+				return instrumentedTransaction(
+					instrument,
+					{ kind: 'savepoint', attempt: 1 },
+					async () => {
+						await run(handle, `savepoint ${name}`);
+						try {
+							const result = await fn(makeTx<S>(handle, context, depth + 1));
+							await run(handle, `release savepoint ${name}`);
+							return result;
+						} catch (error) {
+							await run(handle, `rollback to savepoint ${name}`).catch(
+								() => undefined,
+							);
+							throw mapError(error);
+						}
+					},
+				);
+			});
 		},
 	};
-	return tx;
+	return markNested(tx);
 }
 
 /** The setting the tenant policies read (see `TENANT_SETTING` in the migrate subpath). */
 export const TENANT_SETTING = 'app.tenant';
 
+const ISOLATION_LEVELS: readonly string[] = [
+	'read committed',
+	'repeatable read',
+	'serializable',
+];
+
 export async function setIsolation(
 	handle: RawHandle,
 	level: IsolationLevel,
 ): Promise<void> {
+	if (!ISOLATION_LEVELS.includes(level))
+		throw new UsageError(
+			`Unknown isolation level "${String(level)}": use ${ISOLATION_LEVELS.join(', ')}`,
+		);
 	await run(handle, `set transaction isolation level ${level}`);
 }
 

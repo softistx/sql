@@ -54,7 +54,7 @@ export function createDb<const S extends SchemaShape = Record<never, never>>(
 	};
 	const db: Db<S> = {
 		...makeOperations<S>(
-			{ executor, names, validate: options.validate },
+			{ executor, names, validate: options.validate, autocommit: true },
 			names,
 			() => db,
 		),

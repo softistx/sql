@@ -5,6 +5,20 @@ import { type Buildable, type ParamCtx, qualified, quote } from './context';
 /** A piece of SQL: a condition, an aggregate, a raw fragment. */
 export abstract class Expr implements Buildable {
 	abstract build(ctx: ParamCtx): string;
+	/** True for a condition that always holds (an empty `and()`): an update or delete on it touches every row. */
+	get matchesAll(): boolean {
+		return false;
+	}
+}
+
+/** A condition that always holds. */
+class AlwaysTrue extends Expr {
+	build(): string {
+		return 'true';
+	}
+	override get matchesAll(): boolean {
+		return true;
+	}
 }
 
 class FnExpr extends Expr {
@@ -150,11 +164,12 @@ export const notInArray = <T>(
 	left: Typed<T>,
 	values: readonly NoInfer<T>[],
 ): Expr =>
-	new FnExpr((ctx) =>
-		values.length === 0
-			? 'true'
-			: `${operand(left, ctx)} not in (${values.map((v) => ctx.push(v)).join(', ')})`,
-	);
+	values.length === 0
+		? new AlwaysTrue()
+		: new FnExpr(
+				(ctx) =>
+					`${operand(left, ctx)} not in (${values.map((v) => ctx.push(v)).join(', ')})`,
+			);
 
 export const exists = (query: Subquery): Expr =>
 	new FnExpr((ctx) => `exists (${query.build(ctx)})`);
@@ -165,6 +180,9 @@ const join = (
 	parts: readonly (Expr | undefined)[],
 ): Expr => {
 	const used = parts.filter((p): p is Expr => p !== undefined);
+	const holds = (p: Expr) => p.matchesAll;
+	if (keyword === 'and' ? used.every(holds) : used.some(holds))
+		return new AlwaysTrue();
 	return new FnExpr((ctx) =>
 		used.length === 0
 			? empty

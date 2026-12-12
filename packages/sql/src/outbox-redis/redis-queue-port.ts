@@ -23,7 +23,9 @@ export interface RedisQueuePortOptions {
 export function redisQueuePort(options: RedisQueuePortOptions): OutboxPort {
 	return {
 		async send(record) {
-			const queue = options.queues[record.topic];
+			const queue = Object.hasOwn(options.queues, record.topic)
+				? options.queues[record.topic]
+				: undefined;
 			if (queue === undefined)
 				throw new UsageError(
 					`No queue is registered for topic "${record.topic}".`,

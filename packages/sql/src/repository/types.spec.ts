@@ -1,7 +1,7 @@
 import { describe, expectTypeOf, test } from 'bun:test';
 import type { Row } from '../schema';
 import type { notes, projects } from './fixtures';
-import type { RepoInsert, RepoUpdate } from './types';
+import type { IdOf, RepoInsert, RepoUpdate, Where } from './types';
 
 describe('repository types (checked by bun check)', () => {
 	test('option columns join the row', () => {
@@ -32,5 +32,18 @@ describe('repository types (checked by bun check)', () => {
 		expectTypeOf<{ version: number }>().not.toMatchTypeOf<P>();
 		expectTypeOf<{ id: string }>().not.toMatchTypeOf<P>();
 		expectTypeOf<{ createdBy: string }>().not.toMatchTypeOf<P>();
+	});
+
+	test('ids are typed as the primary-key column', () => {
+		expectTypeOf<IdOf<typeof projects>>().toEqualTypeOf<string>();
+		expectTypeOf<IdOf<typeof notes>>().toEqualTypeOf<string>();
+	});
+
+	test('a where value is never undefined', () => {
+		expectTypeOf<{ name: string }>().toMatchTypeOf<Where<typeof projects>>();
+		expectTypeOf<{ deletedAt: null }>().toMatchTypeOf<Where<typeof projects>>();
+		expectTypeOf<{ name: undefined }>().not.toMatchTypeOf<
+			Where<typeof projects>
+		>();
 	});
 });

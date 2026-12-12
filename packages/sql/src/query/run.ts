@@ -33,6 +33,8 @@ export const shouldValidate = (options?: RunOptions): boolean =>
 export interface RowShape {
 	decode?(row: Record<string, unknown>): Record<string, unknown>;
 	schema?(): z.ZodType | undefined;
+	/** The statement writes (`returning`): a failed read-back still leaves the write done. */
+	write?: boolean;
 }
 
 /** What a built statement runs on: an executor and the names of the db's schema. */
@@ -41,6 +43,8 @@ export interface Runtime {
 	readonly names: Names;
 	/** Overrides the row validation default for this db. */
 	readonly validate?: boolean | undefined;
+	/** True on a db's own statements: each one commits at once, outside any transaction. */
+	readonly autocommit?: boolean | undefined;
 }
 
 export async function runRows(
@@ -61,7 +65,15 @@ export async function runRows(
 			rows.forEach((row, index) => {
 				const parsed = schema.safeParse(row);
 				if (!parsed.success) {
-					throw new RowValidationError(index, parsed.error.issues);
+					throw new RowValidationError(
+						index,
+						parsed.error.issues,
+						shape.write
+							? runtime.autocommit
+								? 'committed'
+								: 'uncommitted'
+							: undefined,
+					);
 				}
 			});
 		}

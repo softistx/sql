@@ -29,7 +29,7 @@ export async function enqueue(
 	const channel = options.channel ?? DEFAULT_CHANNEL;
 	const name = quote(tx.names.nameOf(outbox));
 	const rows = await tx.query<{ id: string }>(
-		`insert into ${name} (id, topic, key, payload) values ($1, $2, $3, $4::jsonb) returning id`,
+		`insert into ${name} (id, topic, key, payload) values ($1, $2, $3, $4::text::jsonb) returning id`,
 		[
 			Bun.randomUUIDv7(),
 			message.topic,
