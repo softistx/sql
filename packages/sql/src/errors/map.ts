@@ -7,6 +7,8 @@ import {
 	RowSecurityError,
 	SerializationFailureError,
 	type SqlErrorDetails,
+	TENANT_NOT_SET_SQLSTATE,
+	TenantNotSetError,
 	UniqueViolationError,
 } from './errors';
 
@@ -68,6 +70,8 @@ export function mapError(error: unknown): unknown {
 			if (/row-level security/i.test(message))
 				return new RowSecurityError(message, details, error);
 			return new DatabaseError(message, details, { cause: error });
+		case TENANT_NOT_SET_SQLSTATE:
+			return new TenantNotSetError(message, details, error);
 		case '40001':
 			return new SerializationFailureError(message, details, error);
 		case '40P01':

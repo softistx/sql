@@ -1,6 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 import { createDb, type Db } from '../connection';
-import { RowSecurityError, VersionConflictError } from '../errors';
+import {
+	isSqlError,
+	RowSecurityError,
+	TenantNotSetError,
+	VersionConflictError,
+} from '../errors';
 import { eq } from '../query';
 import { createTestDatabases } from '../testing';
 import * as fixtures from './fixtures';
@@ -78,8 +83,24 @@ describe.skipIf(!dbs.available)('repositories on PostgreSQL', () => {
 			);
 			expect(new Set(rows.map((r) => r.organisationId))).toEqual(new Set([A]));
 		});
-		// no tenant set: nothing is visible, nothing can be written
-		expect(await db.query('select 1 from projects')).toHaveLength(0);
+		// no tenant set: an explicit error, never an empty result
+		const unset = db.query('select 1 from projects');
+		await expect(unset).rejects.toBeInstanceOf(TenantNotSetError);
+		await expect(unset).rejects.toMatchObject({ code: 'tenant-not-set' });
+		expect(isSqlError(await unset.catch((e) => e), 'tenant-not-set')).toBe(
+			true,
+		);
+		const empty = await db.transaction(
+			async (tx) => tx.query('select 1 from projects'),
+			{ tenant: A },
+		);
+		expect(empty.length).toBeGreaterThan(0);
+		// a pooled connection that had a tenant reads back '': same error
+		const pooled = db.transaction(async (tx) => {
+			await tx.setLocal('app.tenant', '');
+			await tx.query('select 1 from projects');
+		});
+		await expect(pooled).rejects.toMatchObject({ code: 'tenant-not-set' });
 		const attempt = db.transaction(async (tx) => {
 			await tx.setLocal('app.tenant', A);
 			await tx.query(

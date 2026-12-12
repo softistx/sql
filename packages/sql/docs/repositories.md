@@ -39,7 +39,9 @@ The added columns are part of `Row`, `Insert` and `Update`. Declaring one yourse
 
 ## Row level security
 
-The migration diff emits, for a `tenant` table, `enable` and `force row level security` and a policy `<table>_tenant` comparing the tenant column with `nullif(current_setting('app.tenant', true), '')::<type>`. Removing the option drops the policy and disables RLS (the drop is written for review). A violation (SQLSTATE 42501) becomes `RowSecurityError` (code `row-security-violation`).
+The migration diff emits, for a `tenant` table, `enable` and `force row level security` and a policy `<table>_tenant` comparing the tenant column with `softistx_sql_tenant()::<type>`. That helper function, created once by the migration, reads `app.tenant` and raises `tenant-not-set` (SQLSTATE `TN001`, `TenantNotSetError`) when it is null or empty (a pooled connection that had a tenant reads back `''`), so a query outside `db.transaction(fn, { tenant })` fails loudly instead of returning no row. A snapshot written before the helper existed gets the function and re-created policies at the next `migrate generate`. Removing the option drops the policy and disables RLS (the drop is written for review). A violation (SQLSTATE 42501) becomes `RowSecurityError` (code `row-security-violation`).
+
+**`tenant-not-set: app.tenant is not set; run the query in db.transaction(fn, { tenant })`.** A query reached a tenant table on a connection where `app.tenant` is null or empty. Run it in `db.transaction(fn, { tenant })` or through a scoped repository, or call `tx.setLocal('app.tenant', id)` first; `isSqlError(error, 'tenant-not-set')` detects it.
 
 **Role requirement.** PostgreSQL skips RLS for superusers, for roles with `BYPASSRLS` and, without `force`, for the table owner. The application must connect as a role that is none of these: create a login role, grant it the table privileges, and run migrations with a different, owning role. The tests of this package connect as a non-superuser `sql_app` for the same reason.
 

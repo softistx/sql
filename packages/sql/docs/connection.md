@@ -59,6 +59,7 @@ A failure reported by the server is rethrown as a `DatabaseError` subclass; the 
 | Class | `code` | SQLSTATE |
 | --- | --- | --- |
 | `UniqueViolationError` | `unique-violation` | 23505 |
+| `TenantNotSetError` | `tenant-not-set` | TN001 |
 | `ForeignKeyViolationError` | `foreign-key-violation` | 23503 |
 | `NotNullViolationError` | `not-null-violation` | 23502 |
 | `CheckViolationError` | `check-violation` | 23514 |

@@ -7,6 +7,7 @@ export type SqlErrorCode =
 	| 'serialization-failure'
 	| 'deadlock-detected'
 	| 'row-security-violation'
+	| 'tenant-not-set'
 	| 'version-conflict'
 	| 'database-error';
 
@@ -84,6 +85,16 @@ export class SerializationFailureError extends DatabaseError {
 export class DeadlockError extends DatabaseError {
 	constructor(message: string, details: SqlErrorDetails, cause?: unknown) {
 		super(message, details, { cause, code: 'deadlock-detected' });
+	}
+}
+
+/** The SQLSTATE the generated tenant helper raises when `app.tenant` is null or empty. */
+export const TENANT_NOT_SET_SQLSTATE = 'TN001';
+
+/** A tenant table was read or written with `app.tenant` unset: run it in `db.transaction(fn, { tenant })`. */
+export class TenantNotSetError extends DatabaseError {
+	constructor(message: string, details: SqlErrorDetails, cause?: unknown) {
+		super(message, details, { cause, code: 'tenant-not-set' });
 	}
 }
 
