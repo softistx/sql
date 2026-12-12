@@ -15,6 +15,7 @@ The same plan is kept at the repository root. What a consumer of `@softistx/sql`
 - `hasNextPage` and `hasPreviousPage` on cursor pages computed from the data, not only from the cursor you passed.
 - Type-level separation of two tables that have identical columns, so their relations no longer blur.
 - Views and triggers in the migration diff.
+- Store adapters for the house packages (an identity store, notifications) on @softistx/sql, built when an application moves to PostgreSQL with it. PostgreSQL identity storage today: the janus Drizzle adapter.
 
 ## Not planned
 
@@ -24,6 +25,10 @@ The same plan is kept at the repository root. What a consumer of `@softistx/sql`
 - Down migrations: a migration is fixed forward by a new one.
 
 ## Shipped
+
+### Benchmarks
+
+- A benchmark suite that measures the library against raw `Bun.SQL` and drizzle-orm on the same schema and data, and published numbers (ops/s, p50, p99, overhead) so you know what it costs before you adopt it.
 
 ### 1.0
 
