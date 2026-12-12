@@ -86,6 +86,16 @@
 			}
 		},
 		{
+			"includes": ["bench/**"],
+			"linter": {
+				"rules": {
+					"style": {
+						"useNamingConvention": "off"
+					}
+				}
+			}
+		},
+		{
 			"includes": ["**/test/types/**"],
 			"linter": {
 				"rules": {
