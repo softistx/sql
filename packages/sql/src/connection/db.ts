@@ -1,6 +1,7 @@
 import { SQL } from 'bun';
 import type { SchemaShape } from '../query/identity';
 import { nameTables } from '../schema';
+import { TENANT_SETTING } from '../tenant-setting';
 import { instrumentedQuery, instrumentedTransaction } from './instrument';
 import { makeOperations } from './operations';
 import {
@@ -8,7 +9,6 @@ import {
 	resolveRetry,
 	run,
 	setIsolation,
-	TENANT_SETTING,
 	withRetry,
 } from './transaction';
 import type { Db, DbOptions } from './types';

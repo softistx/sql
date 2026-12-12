@@ -1,5 +1,4 @@
-/** The setting the tenant policies read (see `TENANT_SETTING` in the migrate subpath). */
-export const TENANT_SETTING = 'app.tenant';
+import { TENANT_SETTING } from '../tenant-setting';
 
 /** The part of a transaction that sets and reads the tenant. */
 export interface TenantTx {

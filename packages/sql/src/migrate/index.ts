@@ -1,4 +1,5 @@
 export { MigrationError, type MigrationErrorCode } from '../errors';
+export { TENANT_SETTING } from '../tenant-setting';
 export {
 	type DiffOptions,
 	diffSnapshots,
@@ -6,7 +7,6 @@ export {
 	type Rename,
 	renderSteps,
 	type Step,
-	TENANT_SETTING,
 } from './diff';
 export {
 	type CheckResult,
