@@ -21,6 +21,7 @@ export const customers = table(
 		id: uuidPrimaryKey(), // a uuid v7, generated in TypeScript
 		organisationId: uuid().notNull(),
 		name: text().notNull(),
+		email: text().notNull(),
 		createdAt: timestamptz().notNull().default(now()),
 	},
 	{ tenant: 'organisationId', softDelete: true, actors: true, version: true },
@@ -46,6 +47,11 @@ import { customers, orders } from './schema';
 
 const db = createDb({ url: process.env['DATABASE_URL'] ?? '', schema });
 
+// Ids come from your session and your request; they are uuids.
+const organisationId = '0193a5c0-0000-7000-8000-000000000001';
+const userId = '0193a5c0-0000-7000-8000-000000000002';
+const orderId = '0193a5c0-0000-7000-8000-000000000003';
+
 // A typed, SQL-shaped query: awaiting it runs it.
 const big = await db.select({ id: orders.id, total: orders.total }).from(orders).where(gt(orders.total, '100')).limit(20);
 
@@ -55,7 +61,7 @@ rows[0]?.customer?.name;
 
 // A repository: tenant scope, soft delete, actors, optimistic version, cursor pagination.
 const repo = db.repository(customers).scoped(organisationId, userId);
-const ada = await repo.insert({ name: 'Ada', email: 'ada@example.com', profile });
+const ada = await repo.insert({ name: 'Ada', email: 'ada@example.com' });
 await repo.update(ada.id, { name: 'Ada L.' }, { expectedVersion: ada.version });
 const page = await repo.connection({ first: 20, orderBy: [['name', 'asc']] });
 
@@ -68,8 +74,8 @@ await db.transaction(async (tx) => {
 Generate and run the migrations (a reviewed SQL file per change):
 
 ```sh
-sql migrate:generate --schema src/schema.ts --out db/migrations --name initial
-sql migrate:run --url "$DATABASE_URL" --dir db/migrations
+softistx-sql migrate:generate --schema src/schema.ts --out db/migrations --name initial
+softistx-sql migrate:run --url "$DATABASE_URL" --dir db/migrations
 ```
 
 A complete, compiling tour is in [`examples/orders`](https://github.com/softistx/sql/tree/develop/packages/sql/examples/orders).
@@ -94,7 +100,7 @@ PostgreSQL only, Bun only.
 | Import | Holds |
 | --- | --- |
 | `@softistx/sql` | `table`, columns, `createDb`, the query builder, `relations`, repositories, errors, types |
-| `@softistx/sql/migrate` | `loadSchema`, `generateMigration`, `checkMigrations`, `migrate`; the `sql` CLI is its binary |
+| `@softistx/sql/migrate` | `loadSchema`, `generateMigration`, `checkMigrations`, `migrate`; the `softistx-sql` CLI is its binary |
 | `@softistx/sql/outbox` | the `outbox` table, `enqueue`, `createOutboxRelay`, `pgListener` |
 | `@softistx/sql/outbox-redis` | `redisQueuePort`; `@softistx/redis` is an optional peer |
 | `@softistx/sql/testing` | `createTestDatabases`, `useTestDb`, `requireDatabase` |

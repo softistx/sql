@@ -89,7 +89,7 @@
 		"@softistx/redis": ">=0.24.2 <1"
 	},
 	"bin": {
-		"sql": "./dist/migrate/cli.js"
+		"softistx-sql": "./dist/migrate/cli.js"
 	},
 	"peerDependenciesMeta": {
 		"@softistx/telemetry": {

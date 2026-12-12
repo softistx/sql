@@ -14,7 +14,7 @@ db/migrations/
 ## Generate
 
 ```sh
-sql migrate:generate --schema src/schema.ts --out db/migrations --name add_notes
+softistx-sql migrate:generate --schema src/schema.ts --out db/migrations --name add_notes
 ```
 
 `--schema` is a module whose exports are tables (every exported `table(...)`
@@ -60,8 +60,8 @@ and exactly one appears with identical columns: the diff writes `alter table
 a drop and an add, so say it:
 
 ```sh
-sql migrate:generate ... --rename items.label=title   # column: table.old=new
-sql migrate:generate ... --rename items=things        # table: old=new
+softistx-sql migrate:generate ... --rename items.label=title   # column: table.old=new
+softistx-sql migrate:generate ... --rename items=things        # table: old=new
 ```
 
 A rename that matches nothing in the snapshot is an error. Constraints and
@@ -78,7 +78,7 @@ review.
 ## Check
 
 ```sh
-sql migrate:check --schema src/schema.ts --out db/migrations
+softistx-sql migrate:check --schema src/schema.ts --out db/migrations
 ```
 
 Exits 1 when the schema and the snapshot drift (a change with no migration).
@@ -87,7 +87,7 @@ Put it in the green bar.
 ## Run
 
 ```sh
-sql migrate:run --url "$DATABASE_URL" --dir db/migrations
+softistx-sql migrate:run --url "$DATABASE_URL" --dir db/migrations
 ```
 
 Meant as a one-shot service, started before the application. The runner:
