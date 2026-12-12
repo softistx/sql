@@ -22,7 +22,7 @@ try {
 | `invalid-cursor` | `InvalidCursorError` |
 | `invalid-usage` | `UsageError` |
 | `row-validation` | `RowValidationError` |
-| `checksum-mismatch`, `missing-file`, `out-of-order`, `migration-failed` | `MigrationError` |
+| `checksum-mismatch`, `missing-file`, `out-of-order`, `duplicate-id`, `migration-failed` | `MigrationError` |
 
 A `DatabaseError` carries `sqlState`, `constraint`, `table`, `column`, `columns`, `detail` and the driver error as `cause`.
 
@@ -321,6 +321,10 @@ Outside production, a row did not match the schema derived from its table, `inde
 ### `Migration <id> is applied but its file is missing.`
 
 Code `missing-file`. The file was deleted or the runner points at another directory. Restore it, or check `--dir`.
+
+### `Migrations <file> and <file> share the id <id>: give one a new timestamp.`
+
+Code `duplicate-id`, thrown before anything runs. Two files start with the same 14-digit timestamp (two branches generated a migration in the same second, or a file was copied). Rename one with a later timestamp; if neither was applied the order is yours to pick.
 
 ### `Migration <id> is older than the last applied one`
 

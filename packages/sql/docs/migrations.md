@@ -64,8 +64,19 @@ softistx-sql migrate:generate ... --rename items.label=title   # column: table.o
 softistx-sql migrate:generate ... --rename items=things        # table: old=new
 ```
 
-A rename that matches nothing in the snapshot is an error. Constraints and
-indexes whose derived name changes with the rename are dropped and recreated.
+A rename that matches nothing in the snapshot is an error.
+
+A table rename also renames what is named after the table, so later diffs find
+the objects under their new names: the primary key (`<old>_pkey`), uniques,
+checks and foreign keys (`alter table … rename constraint`), indexes
+(`alter index … rename to`) and the tenant policy (`<old>_tenant`,
+`alter policy … rename to`). A name that does not start with `<old>_` (one you
+chose with `index({ name })`) is yours and stays.
+
+When the diff infers a table rename itself (one dropped and one created table
+with the same columns), the generated file marks it
+`-- REVIEW: detected rename, …`; check it is the rename you meant, or replace
+it with `--rename`.
 
 ### Row level security
 
@@ -92,6 +103,8 @@ softistx-sql migrate:run --url "$DATABASE_URL" --dir db/migrations
 
 Meant as a one-shot service, started before the application. The runner:
 
+0. lists the directory and refuses two files that share a timestamp id
+   (`duplicate-id`, the message names both files);
 1. opens one connection and takes `pg_advisory_lock` on a fixed key
    (`MIGRATION_LOCK_KEY`), so concurrent runners wait for each other;
 2. creates `_sql_migrations` (`id`, `name`, `checksum` sha256, `applied_at`,

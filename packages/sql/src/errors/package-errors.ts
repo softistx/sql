@@ -51,14 +51,18 @@ export class RowValidationError extends SqlError {
 
 export type MigrationErrorCode = Extract<
 	SqlErrorCode,
-	'checksum-mismatch' | 'missing-file' | 'out-of-order' | 'migration-failed'
+	| 'checksum-mismatch'
+	| 'missing-file'
+	| 'out-of-order'
+	| 'duplicate-id'
+	| 'migration-failed'
 >;
 
 /** A migration cannot be applied: a changed or missing file, a wrong order, or a failing step. */
 export class MigrationError extends SqlError {
 	declare readonly code: MigrationErrorCode;
 
-	constructor(code: MigrationErrorCode, message: string) {
-		super(message, code);
+	constructor(code: MigrationErrorCode, message: string, cause?: unknown) {
+		super(message, code, cause);
 	}
 }

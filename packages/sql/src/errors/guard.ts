@@ -39,6 +39,7 @@ export interface SqlErrorMap {
 	'checksum-mismatch': MigrationError;
 	'missing-file': MigrationError;
 	'out-of-order': MigrationError;
+	'duplicate-id': MigrationError;
 	'migration-failed': MigrationError;
 }
 
