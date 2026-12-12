@@ -192,6 +192,68 @@ describe.skipIf(!dbs.available)(
 			expect(out).toEqual({ names: ['beta'], other: 'tenant-mismatch' });
 		});
 
+		test('a failed tenant read rejects the call and leaves no unhandled rejection', async () => {
+			const db = await app();
+			const unhandled: unknown[] = [];
+			const listener = (reason: unknown) => unhandled.push(reason);
+			process.on('unhandledRejection', listener);
+			try {
+				let first: unknown;
+				// The statement aborts the transaction, so its commit fails: expected.
+				await db
+					.transaction(async (tx) => {
+						await tx.query('select 1/0').catch(() => 0);
+						first = await failure(tx.scoped(A).find(projects));
+					})
+					.catch(() => undefined);
+				await Bun.sleep(20);
+				expect(typeof first).toBe('string');
+				expect(unhandled).toEqual([]);
+			} finally {
+				process.off('unhandledRejection', listener);
+			}
+		});
+
+		test('an atomic repository call sets, accepts or refuses the tx tenant', async () => {
+			const db = await app();
+			const out = await db.transaction(async (tx) => {
+				const set = await tx
+					.repository(projects)
+					.scoped(A)
+					.update(id(1), { name: 'alpha 2' });
+				const same = await tx
+					.repository(projects)
+					.scoped(A)
+					.update(id(1), { name: 'alpha 3' });
+				const other = await failure(
+					tx.repository(projects).scoped(B).update(id(2), { name: 'nope' }),
+				);
+				return {
+					set: set?.name,
+					same: same?.name,
+					other,
+					now: await tenantOf(tx),
+				};
+			});
+			expect(out).toEqual({
+				set: 'alpha 2',
+				same: 'alpha 3',
+				other: 'tenant-mismatch',
+				now: A,
+			});
+			const fixed = await db.transaction(
+				async (tx) =>
+					(
+						await tx
+							.repository(projects)
+							.scoped(A)
+							.update(id(1), { name: 'alpha' })
+					)?.name,
+				{ tenant: A },
+			);
+			expect(fixed).toBe('alpha');
+		});
+
 		test('a plain query beside a scoped call on one tx sees the tx tenant', async () => {
 			const db = await app();
 			const seen = await db.transaction(
@@ -345,7 +407,11 @@ describe.skipIf(!dbs.available)(
 
 		test('a bigint inside a jsonb value is a UsageError, not a raw TypeError', async () => {
 			const db = await app();
-			for (const body of [10n, { count: 10n }, [1, 10n]]) {
+			for (const [body, path] of [
+				[10n, '$'],
+				[{ count: 10n }, '$.count'],
+				[{ a: [1, { b: 10n }] }, '$.a[1].b'],
+			] as const) {
 				const error = await db
 					.insert(documents)
 					.values({ id: id(300), body: body as never })
@@ -354,7 +420,7 @@ describe.skipIf(!dbs.available)(
 						(e: unknown) => e,
 					);
 				expect(error).toBeInstanceOf(UsageError);
-				expect((error as Error).message).toContain('bigint');
+				expect((error as Error).message).toContain(`"${path}"`);
 			}
 		});
 

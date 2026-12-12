@@ -44,13 +44,13 @@ describe('repository types (checked by bun check)', () => {
 		expectTypeOf<IdOf<typeof counters>>().toEqualTypeOf<number>();
 	});
 
-	test('a composite primary key types ids as the union of its columns', () => {
+	test('a composite primary key has no id type (never), so id methods refuse it', () => {
 		const memberships = table({
 			organisationId: uuid().primaryKey(),
 			position: integer().primaryKey(),
 			role: text(),
 		});
-		expectTypeOf<IdOf<typeof memberships>>().toEqualTypeOf<string | number>();
+		expectTypeOf<IdOf<typeof memberships>>().toEqualTypeOf<never>();
 	});
 
 	test('a where value is never undefined', () => {

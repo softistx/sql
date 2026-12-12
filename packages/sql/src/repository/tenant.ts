@@ -57,7 +57,18 @@ export class TxTenant {
 			await this.tx.setLocal(TENANT_SETTING, tenantId);
 			return tenantId;
 		});
-		this.current = next.catch(() => before);
+		// What the next call chains on: this one's result, or what was known
+		// before it. A read that failed is forgotten, so the next call reads
+		// again. Every promise of the chain has a handler, so none is left
+		// rejected and unhandled.
+		const chained = next.then(
+			(value) => value,
+			() => before,
+		);
+		this.current = chained;
+		chained.catch(() => {
+			if (this.current === chained) this.current = undefined;
+		});
 		await next;
 	}
 }

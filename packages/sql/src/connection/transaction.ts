@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { isRetryable, mapError, UsageError } from '../errors';
 import type { SchemaShape } from '../query/identity';
-import { bindTenant, TxTenant } from '../repository/tenant';
+import { bindTenant, type TenantTx, TxTenant } from '../repository/tenant';
 import type { SchemaNames } from '../schema';
 import { TENANT_SETTING } from '../tenant-setting';
 import {
@@ -80,16 +80,12 @@ export function makeTx<S extends SchemaShape>(
 				run<T>(handle, text, params),
 			),
 	};
-	const setConfig = async (name: string, value: string | number | boolean) => {
-		await run(handle, 'select set_config($1, $2, true)', [name, String(value)]);
-	};
-	const state =
-		tenant ??
-		new TxTenant({ query: executor.query, setLocal: setConfig }, initialTenant);
-	const setLocal = async (name: string, value: string | number | boolean) => {
-		await setConfig(name, value);
-		if (name === TENANT_SETTING) state.invalidate();
-	};
+	const { state, setLocal } = tenantState(
+		handle,
+		executor.query,
+		tenant,
+		initialTenant,
+	);
 	const tx: Tx<S> = {
 		...makeOperations<S>({ executor, names, validate }, names, () => tx),
 		setLocal,
@@ -121,6 +117,34 @@ export function makeTx<S extends SchemaShape>(
 		},
 	};
 	return bindTenant(tx, state);
+}
+
+/**
+ * The tenant state of a transaction and its `setLocal`. Only `setLocal` and the
+ * `{ tenant }` option change `app.tenant`; raw SQL that does is not seen. The
+ * cache is cleared before and after the write, whatever the name's case.
+ */
+function tenantState(
+	handle: RawHandle,
+	query: TenantTx['query'],
+	tenant: TxTenant | undefined,
+	initialTenant: string | undefined,
+) {
+	const setConfig = async (name: string, value: string | number | boolean) => {
+		await run(handle, 'select set_config($1, $2, true)', [name, String(value)]);
+	};
+	const state =
+		tenant ?? new TxTenant({ query, setLocal: setConfig }, initialTenant);
+	const setLocal = async (name: string, value: string | number | boolean) => {
+		const tenantName = name.toLowerCase() === TENANT_SETTING.toLowerCase();
+		if (tenantName) state.invalidate();
+		try {
+			await setConfig(name, value);
+		} finally {
+			if (tenantName) state.invalidate();
+		}
+	};
+	return { state, setLocal };
 }
 
 const ISOLATION_LEVELS: readonly string[] = [

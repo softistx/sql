@@ -111,4 +111,4 @@ Limits:
 
 - The `indexes` callback of `table()` sees only the declared columns, not the option columns.
 - For tenant-filtered reads of relation trees use `db.scoped(tenantId)` ([relations](relations.md#scoped-reads-dbscopedtenantid)).
-- A repository needs exactly one primary key column.
+- A repository needs exactly one primary key column. For a composite key `IdOf<T>` is `never`, so `findById`, `update` and the deletes refuse it at the type level: go through `where` instead.

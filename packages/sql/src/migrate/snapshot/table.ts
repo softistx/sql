@@ -21,7 +21,7 @@ import type {
 type Meta = ReturnType<typeof metaOf>;
 type Reference = NonNullable<AnyColumn['meta']['references']>;
 
-/** `<table>_pkey` is the longest name derived from a table: PostgreSQL keeps 63 bytes. */
+/** `<table>_pkey` is the first name derived from a table and must fit the 63 bytes PostgreSQL keeps. */
 const MAX_TABLE_NAME_BYTES = 58;
 
 /** A column's foreign key, and the index it gets unless an existing one already leads with it. */
@@ -168,7 +168,7 @@ export function snapshotTable(t: AnyTable, schema: SchemaNames): TableSnapshot {
 	const name = schema.nameOf(t);
 	if (Buffer.byteLength(name) > MAX_TABLE_NAME_BYTES)
 		throw new UsageError(
-			`Table name "${name}" is ${Buffer.byteLength(name)} bytes: PostgreSQL keeps 63 bytes of an identifier, and names derived from the table (<table>_pkey) need 5 of them, so a table name is at most ${MAX_TABLE_NAME_BYTES} bytes. Shorten it.`,
+			`Table name "${name}" is ${Buffer.byteLength(name)} bytes: PostgreSQL keeps 63 bytes of an identifier, and the primary key's name (<table>_pkey) needs 5 of them, so a table name is at most ${MAX_TABLE_NAME_BYTES} bytes. Shorten it.`,
 		);
 	const names = dbNamesOf(t, meta);
 	const all = Object.entries(meta.columns).map(([key, column]) => ({

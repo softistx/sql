@@ -288,11 +288,15 @@ describe.skipIf(!dbs.available)('outbox', () => {
 
 describe('pgListener', () => {
 	test('a failed listen rejects (and closes its client)', async () => {
+		let closed = 0;
 		await expect(
-			pgListener('postgres://nobody:none@127.0.0.1:1/none')(
-				'channel',
-				() => {},
-			),
-		).rejects.toBeDefined();
+			pgListener('postgres://unused', () => ({
+				listen: () => Promise.reject(new Error('refused')),
+				close: async () => {
+					closed++;
+				},
+			}))('channel', () => {}),
+		).rejects.toThrow('refused');
+		expect(closed).toBe(1);
 	});
 });

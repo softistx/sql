@@ -27,9 +27,23 @@ export type Where<T extends AnyTable> =
 	| Expr
 	| { [K in RowKey<T>]?: Exclude<Row<T>[K], undefined> };
 
-/** The type of a table's primary-key column: what `findById`, `update` and the deletes take. */
-export type IdOf<T extends AnyTable> = Row<T>[PrimaryKeys<ColumnsOf<T>> &
-	keyof Row<T>];
+/**
+ * The type of a table's primary-key column: what `findById`, `update` and the
+ * deletes take. A composite key is `never`: those methods refuse it, use `where`.
+ */
+export type IdOf<T extends AnyTable> =
+	IsUnion<PrimaryKeys<ColumnsOf<T>>> extends true
+		? never
+		: Row<T>[PrimaryKeys<ColumnsOf<T>> & keyof Row<T>];
+
+/** `true` when `U` has more than one member. */
+type IsUnion<U, C = U> = [U] extends [never]
+	? false
+	: U extends unknown
+		? [C] extends [U]
+			? false
+			: true
+		: never;
 
 /** The key of a table's tenant column (`never` when it has none). */
 export type TenantOf<T extends AnyTable> = NonNullable<

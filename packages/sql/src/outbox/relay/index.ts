@@ -14,9 +14,14 @@ export type {
 } from './types';
 
 /** A LISTEN on its own connection (Bun.SQL), closed by the returned function. */
-export function pgListener(url: string): Listener {
+export function pgListener(
+	url: string,
+	/** How the client is made; a seam for specs. */
+	connect: (url: string) => Pick<SQL, 'listen' | 'close'> = (target) =>
+		new SQL({ url: target, max: 1, adapter: 'postgres' }),
+): Listener {
 	return async (channel, onNotify) => {
-		const sql = new SQL({ url, max: 1, adapter: 'postgres' });
+		const sql = connect(url);
 		try {
 			await sql.listen(channel, () => onNotify());
 		} catch (error) {

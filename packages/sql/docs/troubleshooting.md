@@ -102,7 +102,7 @@ Any other SQLSTATE, as a plain `DatabaseError`. Read `error.sqlState` and `error
 
 ### `A transaction was opened on a transaction handle from inside its own savepoint callback`
 
-`UsageError`. Inside `tx.transaction(fn)`, `fn` opened another savepoint on the outer `tx`. The outer handle runs one savepoint at a time and is busy running `fn`, so the call would wait for itself. (A plain query on the outer `tx` does not wait: it runs inside the savepoint.) Use the handle the callback receives:
+`UsageError`. Inside `tx.transaction(fn)`, `fn` opened another savepoint on the outer `tx`. Atomic repository calls (`update`, `softDelete`, …) open a savepoint too, so they count; so does awaiting, inside `fn`, a savepoint or atomic call started on the outer `tx` after `fn` began. The outer handle runs one savepoint at a time and is busy running `fn`, so the call would wait for itself. (A plain query on the outer `tx` does not wait: it runs inside the savepoint.) Use the handle the callback receives:
 
 ```ts
 await db.transaction(async (tx) => {
