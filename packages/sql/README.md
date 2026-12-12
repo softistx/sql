@@ -146,7 +146,7 @@ await mine.softDelete(row.id); // hidden, restorable, cascades along onDelete: '
 const page = await mine.connection({ first: 20, orderBy: [['name', 'asc']] }); // edges, cursors, pageInfo
 ```
 
-`tenant` enables row level security (a policy the migration diff emits) and every scoped call also filters by tenant in code. The application role must not be a superuser or hold BYPASSRLS. See [repositories](docs/repositories.md).
+`tenant` enables row level security (a policy the migration diff emits, reading `app.tenant` through a generated helper that raises `tenant-not-set` when it is unset) and every scoped call also filters by tenant in code. The application role must not be a superuser or hold BYPASSRLS. See [repositories](docs/repositories.md).
 
 ## Migrations
 

@@ -1,3 +1,4 @@
+import { TENANT_NOT_SET_SQLSTATE } from '../errors/errors';
 import { UNACCENT_FUNCTION } from '../schema/search';
 import {
 	type ColumnSnapshot,
@@ -88,19 +89,47 @@ export const TENANT_SETTING = 'app.tenant';
 
 const policyName = (table: string): string => `${table}_tenant`;
 
-/** An empty setting (a pooled connection that had one) reads as null, never as a cast error. */
+/** The generated helper the policies call; it raises `tenant-not-set` (SQLSTATE `TN001`). */
+export const TENANT_FUNCTION = 'softistx_sql_tenant';
+
+/** The policy reads the tenant through the helper: unset or empty (a pooled connection) raises. */
 function policyCondition(rs: RowSecuritySnapshot): string {
-	return `${q(rs.column)} = nullif(current_setting('${TENANT_SETTING}', true), '')::${rs.type}`;
+	return `${q(rs.column)} = ${q(TENANT_FUNCTION)}()::${rs.type}`;
+}
+
+function policySql(table: string, rs: RowSecuritySnapshot): Step {
+	const cond = policyCondition(rs);
+	return {
+		sql: `create policy ${q(policyName(table))} on ${q(table)} using (${cond}) with check (${cond})`,
+		destructive: false,
+	};
 }
 
 function enableRls(table: string, rs: RowSecuritySnapshot): Step[] {
 	const t = q(table);
-	const cond = policyCondition(rs);
 	return [
 		{ sql: `alter table ${t} enable row level security`, destructive: false },
 		{ sql: `alter table ${t} force row level security`, destructive: false },
+		policySql(table, rs),
+	];
+}
+
+/** A policy written before the helper existed is replaced by one that calls it. */
+function recreatePolicy(table: string, rs: RowSecuritySnapshot): Step[] {
+	return [
 		{
-			sql: `create policy ${q(policyName(table))} on ${t} using (${cond}) with check (${cond})`,
+			sql: `drop policy ${q(policyName(table))} on ${q(table)}`,
+			destructive: false,
+		},
+		policySql(table, rs),
+	];
+}
+
+/** The helper that turns an unset `app.tenant` into an explicit error instead of an empty result. */
+function tenantGuardSteps(): Step[] {
+	return [
+		{
+			sql: `create or replace function ${q(TENANT_FUNCTION)}() returns text language plpgsql stable as $$ declare v text := nullif(current_setting('${TENANT_SETTING}', true), ''); begin if v is null then raise exception 'tenant-not-set: ${TENANT_SETTING} is not set; run the query in db.transaction(fn, { tenant })' using errcode = '${TENANT_NOT_SET_SQLSTATE}'; end if; return v; end $$`,
 			destructive: false,
 		},
 	];
@@ -312,6 +341,10 @@ export function diffSnapshots(
 		prev.features?.includes('unaccent') !== true
 	)
 		steps.push(...unaccentSteps());
+	const guardAdded =
+		next.features?.includes('tenant-guard') === true &&
+		prev.features?.includes('tenant-guard') !== true;
+	if (guardAdded) steps.push(...tenantGuardSteps());
 	const explicit = options.renames ?? [];
 	const detected = detectTableRenames(prev, next, explicit);
 	const base = applyRenames(prev, [...detected, ...explicit], steps, detected);
@@ -398,7 +431,11 @@ export function diffSnapshots(
 		if (t.rowSecurity !== undefined)
 			steps.push(...enableRls(t.name, t.rowSecurity));
 	for (const { p, n } of kept) {
-		if (sameJson(p.rowSecurity, n.rowSecurity)) continue;
+		if (sameJson(p.rowSecurity, n.rowSecurity)) {
+			if (guardAdded && n.rowSecurity !== undefined)
+				steps.push(...recreatePolicy(n.name, n.rowSecurity));
+			continue;
+		}
 		if (p.rowSecurity !== undefined) steps.push(...disableRls(n.name));
 		if (n.rowSecurity !== undefined)
 			steps.push(...enableRls(n.name, n.rowSecurity));

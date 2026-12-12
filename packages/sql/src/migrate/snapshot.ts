@@ -78,7 +78,7 @@ export interface Snapshot {
 	readonly features?: readonly SnapshotFeature[];
 }
 
-export type SnapshotFeature = 'unaccent';
+export type SnapshotFeature = 'unaccent' | 'tenant-guard';
 
 export const emptySnapshot: Snapshot = { version: 1, tables: [] };
 
@@ -246,10 +246,15 @@ export function snapshotOf(schema: SchemaObject): Snapshot {
 	const needsUnaccent = described.some((t) =>
 		t.columns.some((c) => c.generated?.includes(`${UNACCENT_FUNCTION}(`)),
 	);
+	const needsTenantGuard = described.some((t) => t.rowSecurity !== undefined);
+	const features: SnapshotFeature[] = [
+		...(needsUnaccent ? (['unaccent'] as const) : []),
+		...(needsTenantGuard ? (['tenant-guard'] as const) : []),
+	];
 	return {
 		version: 1,
 		tables: described,
-		...(needsUnaccent ? { features: ['unaccent' as const] } : {}),
+		...(features.length > 0 ? { features } : {}),
 	};
 }
 

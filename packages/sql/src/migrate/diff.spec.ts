@@ -304,8 +304,28 @@ describe('row level security', () => {
 		expect(sqls.some((s) => s.includes('force row level security'))).toBe(true);
 		const policy = sqls.find((s) => s.startsWith('create policy'));
 		expect(policy).toContain('"docs_tenant"');
-		expect(policy).toContain("current_setting('app.tenant', true)");
-		expect(policy).toContain('nullif');
+		expect(policy).toContain('"softistx_sql_tenant"()::uuid');
+		expect(policy).not.toContain('current_setting');
+		const fn = sqls.find((s) => s.includes('create or replace function'));
+		expect(fn).toContain('"softistx_sql_tenant"');
+		expect(fn).toContain("errcode = 'TN001'");
+		expect(fn).toContain("current_setting('app.tenant', true)");
+		expect(sqls.indexOf(fn as string)).toBeLessThan(
+			sqls.indexOf(policy as string),
+		);
+	});
+
+	test('a snapshot that predates the helper gets the function and fresh policies', () => {
+		const next = snap([tenantTable(true)]);
+		const prev = {
+			...next,
+			features: undefined,
+		} as unknown as typeof next;
+		const sqls = sqlOf(diffSnapshots(prev, next));
+		expect(sqls[0]).toContain('create or replace function');
+		expect(sqls[1]).toBe('drop policy "docs_tenant" on "docs"');
+		expect(sqls[2]).toContain('create policy "docs_tenant"');
+		expect(sqls).toHaveLength(3);
 	});
 
 	test('dropping the option drops the policy and disables RLS', () => {
