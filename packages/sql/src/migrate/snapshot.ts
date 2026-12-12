@@ -129,6 +129,73 @@ function searchExpression(
 	return parts.join(' || ');
 }
 
+type Reference = NonNullable<AnyColumn['meta']['references']>;
+
+/** A column's foreign key, and the index it gets unless an existing one already leads with it. */
+function referenceOf(
+	ref: Reference,
+	schema: SchemaNames,
+	name: string,
+	colName: string,
+	led: boolean,
+): { foreignKey: ForeignKeySnapshot; index?: IndexSnapshot } {
+	const target = ref.target();
+	const foreignKey: ForeignKeySnapshot = {
+		name: `${name}_${colName}_fkey`,
+		columns: [colName],
+		refTable: schema.nameOf(target.table),
+		refColumns: [target.dbName],
+		onDelete: ref.options.onDelete ?? 'no action',
+		onUpdate: ref.options.onUpdate ?? 'no action',
+	};
+	if (ref.options.index === false || led) return { foreignKey };
+	return {
+		foreignKey,
+		index: {
+			name: `${name}_${colName}_idx`,
+			columns: [colName],
+			unique: false,
+		},
+	};
+}
+
+/** The table's declared indexes, then those its references and search columns call for. */
+function tableIndexes(
+	meta: ReturnType<typeof metaOf>,
+	name: string,
+	referenceIndexes: readonly IndexSnapshot[],
+	searchIndexes: readonly IndexSnapshot[],
+): IndexSnapshot[] {
+	const indexes: IndexSnapshot[] = meta.indexes.map((ix) => {
+		const cols = ix.columns.map((c) => c.dbName);
+		return {
+			name: ix.name ?? `${name}_${cols.join('_')}_${ix.unique ? 'key' : 'idx'}`,
+			columns: cols,
+			unique: ix.unique,
+			...(ix.where === undefined ? {} : { where: ix.where.text }),
+			...(ix.method === undefined || ix.method === 'btree'
+				? {}
+				: { method: ix.method }),
+		};
+	});
+	indexes.push(...referenceIndexes, ...searchIndexes);
+	return indexes;
+}
+
+/** The tenant policy of a tenant table. */
+function rowSecurityOf(
+	meta: ReturnType<typeof metaOf>,
+	tenantColumn: string | undefined,
+): { rowSecurity?: RowSecuritySnapshot } {
+	if (meta.tenant === undefined || tenantColumn === undefined) return {};
+	return {
+		rowSecurity: {
+			column: tenantColumn,
+			type: meta.columns[meta.tenant]?.meta.sqlType ?? 'uuid',
+		},
+	};
+}
+
 function snapshotTable(t: AnyTable, schema: SchemaNames): TableSnapshot {
 	const meta = metaOf(t);
 	const name = schema.nameOf(t);
@@ -174,25 +241,19 @@ function snapshotTable(t: AnyTable, schema: SchemaNames): TableSnapshot {
 			uniques.push({ name: `${name}_${colName}_key`, columns: [colName] });
 		const ref = column.meta.references;
 		if (ref !== undefined) {
-			const target = ref.target();
-			foreignKeys.push({
-				name: `${name}_${colName}_fkey`,
-				columns: [colName],
-				refTable: schema.nameOf(target.table),
-				refColumns: [target.dbName],
-				onDelete: ref.options.onDelete ?? 'no action',
-				onUpdate: ref.options.onUpdate ?? 'no action',
-			});
 			const led =
 				column.meta.primaryKey ||
 				column.meta.unique ||
 				meta.indexes.some((ix) => ix.columns[0]?.dbName === colName);
-			if (ref.options.index !== false && !led)
-				referenceIndexes.push({
-					name: `${name}_${colName}_idx`,
-					columns: [colName],
-					unique: false,
-				});
+			const { foreignKey, index } = referenceOf(
+				ref,
+				schema,
+				name,
+				colName,
+				led,
+			);
+			foreignKeys.push(foreignKey);
+			if (index) referenceIndexes.push(index);
 		}
 		if (column.meta.enumValues !== undefined) {
 			const values = column.meta.enumValues.map(quoteString).join(', ');
@@ -202,19 +263,7 @@ function snapshotTable(t: AnyTable, schema: SchemaNames): TableSnapshot {
 			});
 		}
 	}
-	const indexes: IndexSnapshot[] = meta.indexes.map((ix) => {
-		const cols = ix.columns.map((c) => c.dbName);
-		return {
-			name: ix.name ?? `${name}_${cols.join('_')}_${ix.unique ? 'key' : 'idx'}`,
-			columns: cols,
-			unique: ix.unique,
-			...(ix.where === undefined ? {} : { where: ix.where.text }),
-			...(ix.method === undefined || ix.method === 'btree'
-				? {}
-				: { method: ix.method }),
-		};
-	});
-	indexes.push(...referenceIndexes, ...searchIndexes);
+	const indexes = tableIndexes(meta, name, referenceIndexes, searchIndexes);
 	const tenantColumn =
 		meta.tenant === undefined ? undefined : names.get(meta.tenant);
 	return {
@@ -225,14 +274,7 @@ function snapshotTable(t: AnyTable, schema: SchemaNames): TableSnapshot {
 		indexes,
 		foreignKeys,
 		checks,
-		...(meta.tenant === undefined || tenantColumn === undefined
-			? {}
-			: {
-					rowSecurity: {
-						column: tenantColumn,
-						type: meta.columns[meta.tenant]?.meta.sqlType ?? 'uuid',
-					},
-				}),
+		...rowSecurityOf(meta, tenantColumn),
 	};
 }
 
