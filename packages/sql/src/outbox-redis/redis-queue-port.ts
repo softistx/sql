@@ -1,4 +1,4 @@
-import type { OutboxPort } from './relay';
+import type { OutboxPort } from '../outbox';
 
 /**
  * The part of a `@softistx/redis` queue the adapter uses (`redis.queues.<name>`

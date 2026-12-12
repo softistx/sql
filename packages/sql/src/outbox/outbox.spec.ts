@@ -7,7 +7,6 @@ import {
 	type OutboxRecord,
 	outbox,
 	pgListener,
-	redisQueuePort,
 } from './index';
 
 const dbs = await createTestDatabases({ schema: { outbox } });
@@ -190,27 +189,5 @@ describe.skipIf(!dbs.available)('outbox', () => {
 		await t.db.transaction((tx) => enqueue(tx, { topic: 'a', payload: 1 }));
 		await Bun.sleep(100);
 		expect(sent).toHaveLength(0);
-	});
-
-	test('the Redis adapter adds to the topic queue with the row id as job id', async () => {
-		await reset();
-		const added: Array<{ data: unknown; id: string }> = [];
-		const port = redisQueuePort({
-			queues: {
-				mails: {
-					async add(data, options) {
-						added.push({ data, id: options.id });
-					},
-				},
-			},
-		});
-		const id = await t.db.transaction((tx) =>
-			enqueue(tx, { topic: 'mails', payload: { to: 'x' } }),
-		);
-		await t.db.transaction((tx) => enqueue(tx, { topic: 'nope', payload: 1 }));
-		await createOutboxRelay({ db: t.db, port }).flush();
-		expect(added).toEqual([{ data: { to: 'x' }, id }]);
-		const unrouted = (await rows()).find((r) => r.lastError !== null);
-		expect(unrouted?.lastError).toContain('nope');
 	});
 });

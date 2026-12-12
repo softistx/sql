@@ -1,10 +1,5 @@
 export { type EnqueueOptions, enqueue, type OutboxMessage } from './enqueue';
 export {
-	type QueueLike,
-	type RedisQueuePortOptions,
-	redisQueuePort,
-} from './redis';
-export {
 	createOutboxRelay,
 	type Listener,
 	type OutboxPort,

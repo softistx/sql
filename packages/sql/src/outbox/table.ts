@@ -37,6 +37,8 @@ export const outbox = table(
 			index(c.availableAt).filter(
 				sqlExpr('sent_at is null and failed_at is null'),
 			),
+			// The relay's purge of sent rows.
+			index(c.sentAt).filter(sqlExpr('sent_at is not null')),
 		],
 	},
 );

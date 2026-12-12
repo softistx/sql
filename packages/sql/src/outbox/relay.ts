@@ -2,6 +2,12 @@ import { SQL } from 'bun';
 import type { Db } from '../connection';
 import { quote } from '../query/context';
 import type { SchemaShape } from '../query/identity';
+import {
+	DEFAULT_PURGE_AFTER_MS,
+	DEFAULT_PURGE_BATCH_SIZE,
+	DEFAULT_PURGE_INTERVAL_MS,
+	purgeSent,
+} from './purge';
 import { DEFAULT_CHANNEL, outbox } from './table';
 
 /** One claimed row, as the port receives it. */
@@ -50,6 +56,15 @@ export interface OutboxRelayOptions {
 	readonly maxAttempts?: number;
 	/** Retry delay: `min(maxMs, baseMs * 2^(attempts-1))`. Defaults 500 ms and 60 s. */
 	readonly backoff?: { readonly baseMs?: number; readonly maxMs?: number };
+	/**
+	 * Sent rows older than this many ms are deleted. Default 7 days; `false`
+	 * keeps them. Failed rows (`failed_at`) are never purged.
+	 */
+	readonly purgeAfterMs?: number | false;
+	/** At most one purge per interval, on the relay's loop. Default 1 hour. */
+	readonly purgeIntervalMs?: number;
+	/** Rows deleted per statement. Default 1000. */
+	readonly purgeBatchSize?: number;
 	/** Receives a failed send or a failed cycle. */
 	readonly onError?: (error: unknown, record?: OutboxRecord) => void;
 }
@@ -59,6 +74,8 @@ export interface OutboxRelay {
 	start(): Promise<void>;
 	/** Claims and forwards what is due, until nothing is left. Returns the rows sent. */
 	flush(): Promise<number>;
+	/** Deletes the sent rows past `purgeAfterMs` now, in batches. Returns the rows deleted (0 when disabled). */
+	purge(): Promise<number>;
 	/** Stops waking, waits for the cycle in progress, unsubscribes. */
 	stop(): Promise<void>;
 }
@@ -79,6 +96,11 @@ export function createOutboxRelay(options: OutboxRelayOptions): OutboxRelay {
 	const maxAttempts = options.maxAttempts ?? 10;
 	const baseMs = options.backoff?.baseMs ?? 500;
 	const maxMs = options.backoff?.maxMs ?? 60_000;
+
+	const purgeAfterMs = options.purgeAfterMs ?? DEFAULT_PURGE_AFTER_MS;
+	const purgeIntervalMs = options.purgeIntervalMs ?? DEFAULT_PURGE_INTERVAL_MS;
+	const purgeBatchSize = options.purgeBatchSize ?? DEFAULT_PURGE_BATCH_SIZE;
+	let lastPurge = 0;
 
 	let running = false;
 	let timer: ReturnType<typeof setTimeout> | undefined;
@@ -156,6 +178,28 @@ export function createOutboxRelay(options: OutboxRelayOptions): OutboxRelay {
 		}
 	};
 
+	const purge = async (proceed?: () => boolean): Promise<number> => {
+		if (purgeAfterMs === false) return 0;
+		return purgeSent({
+			db,
+			olderThanMs: purgeAfterMs,
+			batchSize: purgeBatchSize,
+			proceed,
+		});
+	};
+
+	/** Purges when the interval has passed; a failure is reported, never thrown. */
+	const purgeIfDue = async (): Promise<void> => {
+		if (purgeAfterMs === false || Date.now() - lastPurge < purgeIntervalMs)
+			return;
+		lastPurge = Date.now();
+		try {
+			await purge(() => running);
+		} catch (error) {
+			report(error);
+		}
+	};
+
 	const schedule = (delay: number) => {
 		if (!running) return;
 		clearTimeout(timer);
@@ -175,12 +219,14 @@ export function createOutboxRelay(options: OutboxRelayOptions): OutboxRelay {
 					report(error);
 				}
 			}
+			await purgeIfDue();
 			schedule(pollMs);
 		});
 	}
 
 	return {
 		flush,
+		purge: () => purge(),
 		async start() {
 			if (running) return;
 			running = true;
