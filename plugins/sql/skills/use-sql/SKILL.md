@@ -22,5 +22,34 @@ node_modules/@softistx/sql/docs/roadmap.md              what is shipped and what
 `references/packages.md` (generated) lists every package with its entry
 points, peers and the docs it ships.
 
-The package is in design: its public surface is not published yet, so this
-skill grows with each slice.
+## Which guide
+
+| You are | Read |
+| --- | --- |
+| declaring tables, indexes, JSONB or search vectors | `docs/schema.md` |
+| opening the db, a transaction, handling an error | `docs/connection.md` |
+| writing a select, an upsert, a CTE or raw SQL | `docs/query.md` |
+| loading a tree, a batch loader, `db.scoped(tenant)` | `docs/relations.md` |
+| tenant scope, soft delete, versions, pagination | `docs/repositories.md` |
+| changing the schema, running migrations | `docs/migrations.md` |
+| sending a message with a change | `docs/outbox.md` |
+| writing specs on a real database | `docs/testing.md` |
+| an error or message you do not understand | `docs/troubleshooting.md` |
+
+## Subpaths
+
+`@softistx/sql` (schema, `createDb`, builder, relations, repositories, errors),
+`/migrate`, `/outbox`, `/outbox-redis`, `/testing`, `/telemetry`.
+
+## House rules the docs argue for
+
+- A table is named by the key it is exported under from the schema module, and
+  `createDb({ url, schema })` is given that module: no table name is repeated.
+- Reads and writes go through the db (`db.select`, `db.find`, `db.repository`),
+  never through free builders; there is no `.run()`.
+- A tenant table is reached only through `db.transaction(fn, { tenant })`,
+  `db.scoped(tenant)` or a scoped repository; the application role is never a
+  superuser or `BYPASSRLS`.
+- A migration that was applied is never edited. Generate a new one.
+- A change to the schema is `sql migrate:generate`, reviewed, then committed
+  with its `snapshot.json`.

@@ -1,7 +1,5 @@
 # Migrations
 
-> The guides are being rewritten for the db-first API (`db.select`, `db.find`, tables named by their schema export; #13). Where an example here still shows `.run(executor)`, a table name argument or `relational`, read the README.
-
 Migrations are append-only, reviewed SQL. A diff is generated from the schema,
 committed, read by a person, and applied by a runner under an advisory lock.
 Nothing syncs a schema automatically.
@@ -56,8 +54,10 @@ uncomment it before merging.
 
 ### Renames
 
-A rename is never guessed: a renamed column looks like a drop and an add.
-Say it instead:
+A renamed **table** is detected on its own when exactly one table disappears
+and exactly one appears with identical columns: the diff writes `alter table
+… rename to …` and the CLI prints `Detected: …`. A renamed **column** looks like
+a drop and an add, so say it:
 
 ```sh
 sql migrate:generate ... --rename items.label=title   # column: table.old=new
@@ -66,6 +66,14 @@ sql migrate:generate ... --rename items=things        # table: old=new
 
 A rename that matches nothing in the snapshot is an error. Constraints and
 indexes whose derived name changes with the rename are dropped and recreated.
+
+### Row level security
+
+A table with the `tenant` option gets `enable` and `force row level security`,
+a policy `<table>_tenant` and, once per database, the `softistx_sql_tenant()`
+helper function (see [repositories](repositories.md#row-level-security)).
+Removing the option drops the policy and disables RLS; the drop is written for
+review.
 
 ## Check
 
@@ -114,16 +122,19 @@ Its checksum is the file's text, so editing it after it ran is refused too.
 ## From code
 
 ```ts
-import { checkMigrations, generateMigration, migrate } from '@softistx/sql/migrate';
+import { checkMigrations, generateMigration, loadSchema, migrate } from '@softistx/sql/migrate';
 
-await generateMigration({ tables: [notes], out: 'db/migrations', name: 'add_notes' });
-await migrate({ url: process.env.DATABASE_URL!, dir: 'db/migrations' });
+const schema = await loadSchema('./src/schema.ts'); // the module's exported tables
+await generateMigration({ schema, out: 'db/migrations', name: 'add_notes' });
+const { drift } = await checkMigrations({ schema, out: 'db/migrations' }); // for a spec
+await migrate({ url: process.env['DATABASE_URL'] ?? '', dir: 'db/migrations' });
 ```
 
 ## Limits
 
-- No automatic rename detection, no enum value reordering, no views, triggers,
-  row-level security in the diff yet; the only extension it emits is `unaccent`, for search vectors.
+- No enum value reordering, no views and no triggers in the diff.
+- The extensions it emits are `unaccent` (for search vectors) and the tenant helper function.
 - A column type change emits `using "col"::type`; a conversion that needs more
   is edited by hand in the generated file before it is committed.
 - One schema (`public` by default search path); no down migrations.
+- A run that waits on the lock or stops on a mismatch: [troubleshooting](troubleshooting.md#migrations).
