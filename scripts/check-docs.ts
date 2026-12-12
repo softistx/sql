@@ -5,10 +5,17 @@
  *
  * Each block becomes its own module in `packages/sql/_docs_check/` (removed
  * afterwards). `@softistx/sql*` resolves to `src` through the package's
- * tsconfig paths and `./schema` to `examples/orders/schema.ts`. A shared
- * prelude declares the ambient names the guides use without repeating them
- * (`db`, `tx`, `tenantId`, the example tables...); a block that declares the
- * same name shadows it. A fence written ```ts no-check is skipped.
+ * tsconfig paths.
+ *
+ * The README stands alone: its first block that declares tables (`table(`)
+ * becomes the `./schema` module of its other blocks, and no prelude applies,
+ * so a name the README forgot to declare fails.
+ *
+ * The guides map `./schema` to `examples/orders/schema.ts` and share a small
+ * prelude of the names a reader obviously has: `db` and `tx` (an open database
+ * and transaction over the example schema) and the example tables. A block
+ * that declares the same name shadows it. A fence written ```ts no-check is
+ * skipped.
  */
 
 import {
@@ -25,9 +32,15 @@ import { $ } from 'bun';
 const ROOT = fileURLToPath(new URL('..', import.meta.url)).replace(/\/$/, '');
 const PKG = join(ROOT, 'packages/sql');
 const WORK = join(PKG, '_docs_check');
+const README_DIR = join(WORK, 'readme');
+const GUIDES_DIR = join(WORK, 'guides');
 
+// The README gets no prelude. For the guides: `db` and `tx` are an open
+// database and transaction, the tables are the example schema's, and the plain
+// values are what a request handler holds (ids, an email, a validated `input` and a
+// `profile`).
 const PRELUDE = `import type { Db, Insert, Tx } from '@softistx/sql';
-import type * as schema from '../examples/orders/schema';
+import type * as schema from '../../examples/orders/schema';
 
 declare global {
 	const db: Db<typeof schema>;
@@ -48,7 +61,7 @@ declare global {
 }
 `;
 
-const TSCONFIG = {
+const tsconfig = (dir: string) => ({
 	extends: './tsconfig.json',
 	compilerOptions: {
 		noEmit: true,
@@ -59,65 +72,90 @@ const TSCONFIG = {
 		noPropertyAccessFromIndexSignature: false,
 		rootDirs: ['src', 'examples', '_docs_check'],
 	},
-	include: ['_docs_check/**/*.ts'],
-};
+	include: [`_docs_check/${dir}/**/*.ts`],
+});
 
 const markdown = (dir: string): string[] =>
 	readdirSync(dir, { withFileTypes: true })
 		.filter((e) => e.isFile() && e.name.endsWith('.md'))
 		.map((e) => join(dir, e.name));
 
-const files = [join(PKG, 'README.md'), ...markdown(join(PKG, 'docs'))];
+const README = join(PKG, 'README.md');
+const files = [README, ...markdown(join(PKG, 'docs'))];
 const FENCE = /^```ts(?: ([^\n]*))?\n([\s\S]*?)^```$/gm;
 
-mkdirSync(WORK, { recursive: true });
-writeFileSync(join(WORK, 'prelude.d.ts'), PRELUDE);
+mkdirSync(README_DIR, { recursive: true });
+mkdirSync(GUIDES_DIR, { recursive: true });
+writeFileSync(join(GUIDES_DIR, 'prelude.d.ts'), PRELUDE);
 const origin = new Map<string, string>();
 let count = 0;
+
+async function typecheck(dir: string): Promise<boolean> {
+	const config = `tsconfig.docs.${dir}.json`;
+	writeFileSync(join(PKG, config), JSON.stringify(tsconfig(dir), null, '\t'));
+	const result = await $`bun check -p ${config}`.cwd(PKG).nothrow().quiet();
+	const out = `${result.stdout}${result.stderr}`;
+	if (result.exitCode === 0) return true;
+	console.error(
+		out.replace(
+			/_docs_check\/(?:readme|guides)\/([^\s(:]+\.ts)/g,
+			(m, f: string) => origin.get(`${dir}/${f}`) ?? m,
+		),
+	);
+	return false;
+}
+
 try {
 	for (const file of files) {
 		const text = readFileSync(file, 'utf8');
+		const isReadme = file === README;
+		const dir = isReadme ? 'readme' : 'guides';
+		const target = isReadme ? README_DIR : GUIDES_DIR;
+		// The README's own schema block (the first that declares tables) is the
+		// `./schema` module of its other blocks.
+		const blocks = [...text.matchAll(FENCE)];
+		const schemaBlock = isReadme
+			? blocks.find((m) => /\btable\(/.test(m[2] ?? ''))
+			: undefined;
+		if (isReadme) {
+			if (!schemaBlock) throw new Error('README.md: no schema block.');
+			writeFileSync(join(target, 'schema.ts'), schemaBlock[2] ?? '');
+		}
 		let n = 0;
-		for (const match of text.matchAll(FENCE)) {
+		for (const match of blocks) {
 			n++;
 			if (match[1]?.includes('no-check')) continue;
+			if (match === schemaBlock) {
+				count++;
+				continue;
+			}
 			const line = text.slice(0, match.index).split('\n').length + 1;
 			let code = match[2] ?? '';
-			code = code.replace(
-				/from '\.\/schema'/g,
-				"from '../examples/orders/schema'",
-			);
+			if (!isReadme) {
+				code = code.replace(
+					/from '\.\/schema'/g,
+					"from '../../examples/orders/schema'",
+				);
+			}
 			if (!/^\s*(import|export)\s/m.test(code)) code += '\nexport {};\n';
 			const name = `${relative(PKG, file).replace(/[^a-z0-9]+/gi, '_')}_${n}.ts`;
-			writeFileSync(join(WORK, name), code);
-			origin.set(name, `${relative(ROOT, file)}:${line}`);
+			writeFileSync(join(target, name), code);
+			origin.set(`${dir}/${name}`, `${relative(ROOT, file)}:${line}`);
 			count++;
 		}
 	}
-	writeFileSync(
-		join(PKG, 'tsconfig.docs.json'),
-		JSON.stringify(TSCONFIG, null, '\t'),
-	);
-	const result = await $`bun check -p tsconfig.docs.json`
-		.cwd(PKG)
-		.nothrow()
-		.quiet();
-	const out = `${result.stdout}${result.stderr}`;
-	if (result.exitCode !== 0) {
-		console.error(
-			out.replace(
-				/_docs_check\/([^\s(:]+\.ts)/g,
-				(m, f: string) => origin.get(f) ?? m,
-			),
-		);
-		console.error(`check:docs: a snippet does not compile (${count} checked).`);
-		process.exitCode = 1;
-	} else {
+	const readmeOk = await typecheck('readme');
+	const guidesOk = await typecheck('guides');
+	if (readmeOk && guidesOk) {
 		console.log(
 			`check:docs: ${count} snippets compile (${files.length} files).`,
 		);
+	} else {
+		console.error(`check:docs: a snippet does not compile (${count} checked).`);
+		process.exitCode = 1;
 	}
 } finally {
 	rmSync(WORK, { recursive: true, force: true });
-	rmSync(join(PKG, 'tsconfig.docs.json'), { force: true });
+	rmSync(join(PKG, 'tsconfig.docs.readme.json'), { force: true });
+	rmSync(join(PKG, 'tsconfig.docs.guides.json'), { force: true });
 }

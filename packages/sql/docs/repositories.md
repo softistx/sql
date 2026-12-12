@@ -104,7 +104,7 @@ Use exactly one of `first` or `last`, and `after` with `first` or `before` with 
 
 Limits:
 - order columns must be `not null`;
-- timestamptz order columns should have millisecond precision (the option columns do);
+- timestamptz order columns must have millisecond precision (the option columns, written through `defaults.now()`, do): a value with microseconds can skip or repeat a row at a page edge ([troubleshooting](troubleshooting.md#rows-skipped-or-repeated-at-a-page-edge));
 - `hasPreviousPage` (with `after`) and `hasNextPage` (with `before`) mean "a cursor was given", not a counted check.
 
 ## Limits

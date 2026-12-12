@@ -12,6 +12,7 @@
 		"dist",
 		"test",
 		"**/*.spec.ts",
-		"**/*.fixtures.ts"
+		"**/*.fixtures.ts",
+		"**/fixtures.ts"
 	]
 }

@@ -92,6 +92,8 @@ SQLSTATE 42501, `RowSecurityError`. A write was refused by a row-level security 
 
 If nothing is ever refused, the connection role bypasses RLS: see [connection role](#rls-has-no-effect).
 
+**Limit: the refusal is recognised from the server's English message.** SQLSTATE 42501 also means "permission denied", so a policy refusal is told apart by the text `row-level security` in the message. A server running with another `lc_messages` (for example `fr_FR.UTF-8`) words it differently, and the error surfaces as a generic `database-error` (`DatabaseError`) with the same `sqlState`. Keep the server's `lc_messages` on `C` or `en_US.UTF-8`, or match on `error.sqlState === '42501'` yourself.
+
 ### `database-error`
 
 Any other SQLSTATE, as a plain `DatabaseError`. Read `error.sqlState` and `error.cause`.
@@ -180,6 +182,10 @@ The patch carried the primary key, the tenant, `deletedAt`, `deletedBy`, `create
 ### `The cursor is not valid for this connection`
 
 Code `invalid-cursor`, `InvalidCursorError`. The cursor was altered, or built for another `orderBy`. A cursor is valid only with the ordering that produced it: keep `orderBy` identical between pages, and throw a stale cursor away.
+
+### Rows skipped or repeated at a page edge
+
+**Limit: keyset cursors carry millisecond precision.** A cursor stores a `timestamptz` order column as a JavaScript date, which has no microseconds. A value written with microseconds (for example by `now()` in SQL, or a `default now()` set outside the library) can then compare unequal to its own cursor, so a row at a page boundary is skipped or returned twice. Values written through `defaults.now()` have millisecond precision and are safe. Order by such a column only when its values are written by the library or truncated (`date_trunc('milliseconds', col)`), or order by a column that has no sub-millisecond part.
 
 ### Connection arguments
 

@@ -51,5 +51,5 @@ points, peers and the docs it ships.
   `db.scoped(tenant)` or a scoped repository; the application role is never a
   superuser or `BYPASSRLS`.
 - A migration that was applied is never edited. Generate a new one.
-- A change to the schema is `sql migrate:generate`, reviewed, then committed
+- A change to the schema is `softistx-sql migrate:generate`, reviewed, then committed
   with its `snapshot.json`.
