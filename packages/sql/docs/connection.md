@@ -104,6 +104,8 @@ A failure reported by the server is rethrown as a `DatabaseError` subclass; the 
 | `VersionConflictError` | `version-conflict` | none (raised by repositories) |
 | `DatabaseError` | `database-error` | any other |
 
+The package's own errors (`ScopeError`, `InvalidCursorError`, `UsageError`, `RowValidationError`, `MigrationError`) share the base `SqlError` and have codes too (`scope-required`, `invalid-cursor`, `invalid-usage`, `row-validation`, `checksum-mismatch`, `missing-file`, `out-of-order`, `migration-failed`).
+
 Fields: `code`, `sqlState`, `constraint`, `table`, `column`, `columns` (the key columns of a unique or foreign key violation), `detail`.
 
 ```ts
@@ -122,7 +124,7 @@ try {
 }
 ```
 
-`isSqlError(error)` matches any mapped error; pass a code to narrow. `isRetryable(error)` is true for serialization failures and deadlocks. Other classes this package throws (`ScopeError`, `InvalidCursorError`, `RowValidationError`, `MigrationError`) are not database errors: see [troubleshooting](troubleshooting.md) for each.
+`isSqlError(error)` matches any error this package throws (a `SqlError`); pass a code to narrow to the class of that code (`isSqlError(error, 'version-conflict')` is a `VersionConflictError`). `isRetryable(error)` is true for serialization failures and deadlocks. Only the database errors carry `sqlState` and `constraint`: see [troubleshooting](troubleshooting.md) for each code.
 
 ## Telemetry and slow queries
 

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { UsageError } from '../errors';
 import {
 	type AnyColumn,
 	type AnyTable,
@@ -38,7 +39,7 @@ export type SetValues<T extends AnyTable> = {
 function columnOf(t: AnyTable, key: string): AnyColumn {
 	const column = metaOf(t).columns[key];
 	if (!column)
-		throw new Error(`"${key}" is not a column of ${describeTable(t)}`);
+		throw new UsageError(`"${key}" is not a column of ${describeTable(t)}`);
 	return column;
 }
 
@@ -215,7 +216,8 @@ export class InsertQuery<T extends AnyTable> extends Mutation<T> {
 	}
 
 	protected buildCore(ctx: ParamCtx): string {
-		if (this.rows.length === 0) throw new Error('insert needs values(...)');
+		if (this.rows.length === 0)
+			throw new UsageError('insert needs values(...)');
 		const columns = metaOf(this.table).columns;
 		const keys = Object.keys(columns).filter((key) => {
 			const def = columnOf(this.table, key).meta.default;
@@ -258,7 +260,7 @@ export class InsertQuery<T extends AnyTable> extends Mutation<T> {
 function writeSet(table: AnyTable, values: object, ctx: ParamCtx): string {
 	const entries = Object.entries(values).filter(([, v]) => v !== undefined);
 	if (entries.length === 0)
-		throw new Error('set(...) needs at least one value');
+		throw new UsageError('set(...) needs at least one value');
 	return entries
 		.map(
 			([key, value]) =>
@@ -275,8 +277,8 @@ function writeWhere(
 ): string {
 	if (conditions.length === 0) {
 		if (!all)
-			throw new Error(
-				`${verb} without where would touch every row: add where(...) or all()`,
+			throw new UsageError(
+				`${verb} without where would touch every row: add where(...) or everyRow()`,
 			);
 		return '';
 	}
@@ -321,8 +323,8 @@ export class UpdateQuery<T extends AnyTable> extends Mutation<T> {
 		});
 	}
 
-	/** Confirms the update targets every row. */
-	all(): UpdateQuery<T> {
+	/** Confirms the update targets every row (a statement without where is refused otherwise). */
+	everyRow(): UpdateQuery<T> {
 		return new UpdateQuery(this.runtime, this.table, this.withs, this.values, {
 			...this.filter,
 			everyRow: true,
@@ -367,7 +369,7 @@ export class DeleteQuery<T extends AnyTable> extends Mutation<T> {
 	}
 
 	/** Confirms the delete targets every row. */
-	all(): DeleteQuery<T> {
+	everyRow(): DeleteQuery<T> {
 		return new DeleteQuery(this.runtime, this.table, this.withs, {
 			...this.filter,
 			everyRow: true,

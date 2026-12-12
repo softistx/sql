@@ -1,6 +1,6 @@
+import { InvalidCursorError } from '../errors';
 import { and, type Expr, eq, gt, lt, or } from '../query';
 import type { ColRef } from '../schema';
-import { InvalidCursorError } from './errors';
 
 export interface OrderColumn {
 	readonly key: string;

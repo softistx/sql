@@ -1,3 +1,4 @@
+import { UsageError } from '../errors';
 import {
 	type AnyColumn,
 	ColRef,
@@ -164,11 +165,11 @@ function build(
 	const added = optionColumns(options);
 	for (const key of Object.keys(added))
 		if (key in declared)
-			throw new Error(
+			throw new UsageError(
 				`Column "${key}" of ${label} is added by a table option: remove it from the columns.`,
 			);
 	if (options.tenant !== undefined && !(options.tenant in declared))
-		throw new Error(
+		throw new UsageError(
 			`Tenant column "${options.tenant}" of ${label} is missing.`,
 		);
 	const columns: ColumnMap = { ...declared, ...added };

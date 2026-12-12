@@ -319,17 +319,29 @@ describe('update and delete', () => {
 		expect(params).toEqual(['paid', null, { source: 'x' }, 'o1']);
 	});
 
-	test('update and delete without where are refused unless all() says so', () => {
+	test('update and delete without where are refused unless everyRow() says so', () => {
 		expect(() => db.update(orders).set({ status: 'void' }).toSQL()).toThrow(
 			'without where',
 		);
 		expect(() => db.delete(orders).toSQL()).toThrow('without where');
-		expect(db.update(orders).set({ status: 'void' }).all().toSQL().text).toBe(
-			'update "order_headers" set "status" = $1',
-		);
-		expect(db.delete(orders).all().toSQL().text).toBe(
+		expect(
+			db.update(orders).set({ status: 'void' }).everyRow().toSQL().text,
+		).toBe('update "order_headers" set "status" = $1');
+		expect(db.delete(orders).everyRow().toSQL().text).toBe(
 			'delete from "order_headers"',
 		);
+	});
+
+	test('all() after returning() still runs the statement and returns its rows', async () => {
+		const fake = recorder(fixtures, [{ id: 'o1' }], { validate: false });
+		const rows = await fake.db
+			.update(orders)
+			.set({ status: 'void' })
+			.where(eq(orders.id, 'o1'))
+			.returning({ id: orders.id })
+			.all();
+		expect(rows).toEqual([{ id: 'o1' }]);
+		expect(fake.calls).toHaveLength(1);
 	});
 
 	test('delete with where and returning', () => {

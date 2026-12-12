@@ -65,13 +65,13 @@ Soft-deleted rows are hidden unless `withDeleted: true`.
 With `expectedVersion`, a mismatch throws `VersionConflictError`: see [troubleshooting](troubleshooting.md#version-conflict).
 
 ```ts
-import { VersionConflictError } from '@softistx/sql';
+import { isSqlError } from '@softistx/sql';
 
 const repo = db.repository(customers).scoped(organisationId, userId);
 try {
 	await repo.update(id, { name: 'New name' }, { expectedVersion: 3 });
 } catch (error) {
-	if (error instanceof VersionConflictError) console.log(error.expectedVersion, error.actualVersion);
+	if (isSqlError(error, 'version-conflict')) console.log(error.expectedVersion, error.actualVersion);
 	else throw error;
 }
 ```

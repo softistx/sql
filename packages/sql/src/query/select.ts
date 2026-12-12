@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { UsageError } from '../errors';
 import {
 	type AnyTable,
 	ColRef,
@@ -205,7 +206,8 @@ export class SelectQuery<
 	/** The Zod schema of each picked field (used to type a CTE's columns). */
 	fieldSchemas(): Record<string, z.ZodType> {
 		const fields = this.state.fields;
-		if (!fields) throw new Error('A CTE needs named fields: select({ … })');
+		if (!fields)
+			throw new UsageError('A CTE needs named fields: select({ … })');
 		const sources = this.sources();
 		return Object.fromEntries(
 			Object.entries(fields).map(([alias, field]) => [

@@ -1,3 +1,4 @@
+import { UsageError } from '../errors';
 import { Expr } from '../query';
 import { type AnyTable, type ColRef, metaOf } from '../schema';
 
@@ -29,7 +30,7 @@ export function factsOf(t: AnyTable, name: string): Facts {
 		.map(([key]) => key);
 	const [pk] = pks;
 	if (pks.length !== 1 || pk === undefined)
-		throw new Error(
+		throw new UsageError(
 			`${name}: repositories need exactly one primary key column`,
 		);
 	return {
@@ -42,7 +43,7 @@ export function factsOf(t: AnyTable, name: string): Facts {
 		versioned: meta.versioned,
 		ref(key) {
 			const ref = (t as unknown as Record<string, ColRef | undefined>)[key];
-			if (!ref) throw new Error(`"${key}" is not a column of ${name}`);
+			if (!ref) throw new UsageError(`"${key}" is not a column of ${name}`);
 			return ref;
 		},
 	};

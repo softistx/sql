@@ -1,3 +1,4 @@
+import { UsageError } from '../errors';
 import {
 	type AnyTable,
 	type ColRef,
@@ -136,7 +137,7 @@ export function relations<T extends AnyTable, const R extends RelRecord>(
 	const columns = metaOf(table).columns;
 	for (const name of Object.keys(rels)) {
 		if (name in columns) {
-			throw new Error(
+			throw new UsageError(
 				`Relation "${name}" of table ${describeTable(table)} has the name of a column`,
 			);
 		}

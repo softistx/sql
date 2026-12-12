@@ -1,3 +1,4 @@
+import { UsageError } from '../errors';
 import { type ParamCtx, quote, tableSql } from '../query/context';
 import { type Expr, eq } from '../query/expr';
 import { refsOf } from '../query/tables';
@@ -55,7 +56,7 @@ export function orderSql(
 	for (const [key, direction] of Object.entries(orderBy)) {
 		const ref = key in columns ? refsOf(table)[key] : undefined;
 		if (!ref) {
-			throw new Error(
+			throw new UsageError(
 				`Unknown column "${key}" in orderBy of ${describeTable(table)}`,
 			);
 		}
@@ -119,7 +120,7 @@ export function relationColumns(
 	for (const [name, asked] of Object.entries(spec.with ?? {})) {
 		const rel = rels[name];
 		if (!rel) {
-			throw new Error(
+			throw new UsageError(
 				`Unknown relation "${name}" on table ${describeTable(table)}`,
 			);
 		}

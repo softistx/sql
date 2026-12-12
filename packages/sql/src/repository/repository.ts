@@ -1,4 +1,4 @@
-import { VersionConflictError } from '../errors';
+import { ScopeError, UsageError, VersionConflictError } from '../errors';
 import {
 	and,
 	type DeleteQuery,
@@ -25,7 +25,6 @@ import {
 	keysetAfter,
 	type OrderColumn,
 } from './cursor';
-import { ScopeError } from './errors';
 import { type Facts, factsOf, managedKeys, touch } from './facts';
 import type {
 	Connection,
@@ -284,9 +283,11 @@ export class Repository<T extends AnyTable> {
 		const f = this.f;
 		for (const key of Object.keys(patch))
 			if (managedKeys(f).includes(key))
-				throw new Error(`${f.name}.${key} is managed: update cannot set it`);
+				throw new UsageError(
+					`${f.name}.${key} is managed: update cannot set it`,
+				);
 		if (options.expectedVersion !== undefined && !f.versioned)
-			throw new Error(`${f.name} has no version: add version: true`);
+			throw new UsageError(`${f.name} has no version: add version: true`);
 		return this.exec(async (ex) => {
 			const set = { ...patch, ...touch(f, this.scope.actor, new Date()) };
 			const rows = (await ex
@@ -326,7 +327,9 @@ export class Repository<T extends AnyTable> {
 	softDelete(id: unknown): Promise<Row<T> | undefined> {
 		const f = this.f;
 		if (!f.softDelete)
-			throw new Error(`${f.name} has no soft delete: add softDelete: true`);
+			throw new UsageError(
+				`${f.name} has no soft delete: add softDelete: true`,
+			);
 		return this.exec(async (ex) => {
 			const at = new Date();
 			const set: Rec = {
@@ -352,7 +355,9 @@ export class Repository<T extends AnyTable> {
 	restore(id: unknown): Promise<Row<T> | undefined> {
 		const f = this.f;
 		if (!f.softDelete)
-			throw new Error(`${f.name} has no soft delete: add softDelete: true`);
+			throw new UsageError(
+				`${f.name} has no soft delete: add softDelete: true`,
+			);
 		return this.exec(async (ex) => {
 			const [before] = await this.rows(
 				ex,
@@ -408,21 +413,21 @@ export class Repository<T extends AnyTable> {
 	async connection(options: ConnectionOptions<T>): Promise<Connection<T>> {
 		const { first, last, after, before } = options;
 		if ((first === undefined) === (last === undefined))
-			throw new Error('connection needs exactly one of first and last');
+			throw new UsageError('connection needs exactly one of first and last');
 		if (first !== undefined && before !== undefined)
-			throw new Error('first goes with after, not before');
+			throw new UsageError('first goes with after, not before');
 		if (last !== undefined && after !== undefined)
-			throw new Error('last goes with before, not after');
+			throw new UsageError('last goes with before, not after');
 		const size = (first ?? last) as number;
 		if (!Number.isInteger(size) || size < 0)
-			throw new Error('first and last are non-negative integers');
+			throw new UsageError('first and last are non-negative integers');
 		const forward = first !== undefined;
 		const f = this.f;
 		const wanted = this.order(options.orderBy);
 		const declared = metaOf(this.table).columns;
 		for (const o of wanted)
 			if (declared[o.key]?.meta.notNull !== true)
-				throw new Error(
+				throw new UsageError(
 					`${f.name}.${o.key} is nullable: a connection orders by not null columns`,
 				);
 		const columns: OrderColumn[] = [...wanted];

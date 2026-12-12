@@ -1,4 +1,4 @@
-export { InvalidCursorError, ScopeError } from './errors';
+export { InvalidCursorError, ScopeError } from '../errors';
 export { Repository } from './repository';
 export type {
 	Connection,

@@ -3,6 +3,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { SQL } from 'bun';
 import { createDb } from '../connection/db';
 import type { Db } from '../connection/types';
+import { UsageError } from '../errors';
 import { diffSnapshots, renderSteps } from '../migrate/diff';
 import { listMigrations, migrate } from '../migrate/runner';
 import { emptySnapshot, snapshotOf } from '../migrate/snapshot';
@@ -204,7 +205,7 @@ export async function createTestDatabases<
 		}
 		const get = (): Awaited<ReturnType<typeof create>> => {
 			if (current === undefined)
-				throw new Error(
+				throw new UsageError(
 					available
 						? 'useTestDb(): the database exists only inside the tests.'
 						: 'useTestDb(): no PostgreSQL is reachable; guard the suite with `describe.skipIf(!dbs.available)`.',

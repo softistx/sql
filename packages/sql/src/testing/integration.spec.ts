@@ -82,7 +82,7 @@ describe.skipIf(!dbs.available)('decoding against the derived Zod', () => {
 	test('a mutation without returning reports affected rows', async () => {
 		const raw = await t.db.query('update it_accounts set visits = visits + 1');
 		expect((raw as { count?: number }).count).toBe(await rowCount());
-		const done = await t.db.update(accounts).set({ visits: 5 }).all();
+		const done = await t.db.update(accounts).set({ visits: 5 }).everyRow();
 		expect(done.count).toBe(await rowCount());
 		const none = await t.db
 			.update(accounts)

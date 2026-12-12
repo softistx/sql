@@ -9,8 +9,6 @@ The same plan is kept at the repository root. What a consumer of `@softistx/sql`
 ## Next
 
 - Table aliases, so a table can be joined twice and joined to itself in the query builder.
-- Error classes that share one base, so `isSqlError` also narrows scope, cursor, migration and validation errors.
-- A coded error for builder and repository misuse (a managed column, a missing `where`), instead of a plain `Error`.
 
 ## Later
 

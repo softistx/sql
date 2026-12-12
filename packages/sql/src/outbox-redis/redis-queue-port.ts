@@ -1,3 +1,4 @@
+import { UsageError } from '../errors';
 import type { OutboxPort } from '../outbox';
 
 /**
@@ -24,7 +25,9 @@ export function redisQueuePort(options: RedisQueuePortOptions): OutboxPort {
 		async send(record) {
 			const queue = options.queues[record.topic];
 			if (queue === undefined)
-				throw new Error(`No queue is registered for topic "${record.topic}".`);
+				throw new UsageError(
+					`No queue is registered for topic "${record.topic}".`,
+				);
 			await queue.add(record.payload as never, { id: record.id });
 		},
 	};

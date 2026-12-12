@@ -1,3 +1,4 @@
+import { UsageError } from '../errors';
 import {
 	type AnyTable,
 	type ColRef,
@@ -264,6 +265,8 @@ export const serializeSnapshot = (snapshot: Snapshot): string =>
 export function parseSnapshot(text: string): Snapshot {
 	const value = JSON.parse(text) as Snapshot;
 	if (value.version !== 1)
-		throw new Error(`Unsupported snapshot version ${String(value.version)}`);
+		throw new UsageError(
+			`Unsupported snapshot version ${String(value.version)}`,
+		);
 	return value;
 }

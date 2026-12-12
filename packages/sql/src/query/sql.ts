@@ -1,3 +1,4 @@
+import { UsageError } from '../errors';
 import { type AnyTable, ColRef, tableMeta } from '../schema';
 import {
 	type Compiled,
@@ -69,7 +70,7 @@ export class SqlQuery<Row = Record<string, unknown>>
 
 	private bound(): Runtime {
 		if (!this.runtime)
-			throw new Error(
+			throw new UsageError(
 				'This SQL fragment is not bound to a db: write it with db.sql or tx.sql.',
 			);
 		return this.runtime;

@@ -1,3 +1,4 @@
+export { RowValidationError } from '../errors';
 export type { Buildable, Compiled } from './context';
 export { type Names, ParamCtx } from './context';
 export { type CteTable, cte } from './cte';
@@ -53,7 +54,6 @@ export {
 	UpdateQuery,
 } from './mutate';
 export {
-	RowValidationError,
 	type RunOptions,
 	type Runtime,
 	setRowValidation,

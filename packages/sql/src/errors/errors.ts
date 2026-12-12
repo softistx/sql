@@ -1,15 +1,4 @@
-/** Stable error codes. Never renamed; new ones are added. */
-export type SqlErrorCode =
-	| 'unique-violation'
-	| 'foreign-key-violation'
-	| 'not-null-violation'
-	| 'check-violation'
-	| 'serialization-failure'
-	| 'deadlock-detected'
-	| 'row-security-violation'
-	| 'tenant-not-set'
-	| 'version-conflict'
-	| 'database-error';
+import { SqlError, type SqlErrorCode } from './base';
 
 export interface SqlErrorDetails {
 	/** PostgreSQL SQLSTATE (23505, 40001, ...), when the server gave one. */
@@ -23,8 +12,7 @@ export interface SqlErrorDetails {
 }
 
 /** Base of every error this package raises for a database failure. */
-export class DatabaseError extends Error implements SqlErrorDetails {
-	readonly code: SqlErrorCode;
+export class DatabaseError extends SqlError implements SqlErrorDetails {
 	readonly sqlState?: string | undefined;
 	readonly constraint?: string | undefined;
 	readonly table?: string | undefined;
@@ -37,12 +25,7 @@ export class DatabaseError extends Error implements SqlErrorDetails {
 		details: SqlErrorDetails = {},
 		options?: { cause?: unknown; code?: SqlErrorCode },
 	) {
-		super(
-			message,
-			options?.cause === undefined ? undefined : { cause: options.cause },
-		);
-		this.name = new.target.name;
-		this.code = options?.code ?? 'database-error';
+		super(message, options?.code ?? 'database-error', options?.cause);
 		this.sqlState = details.sqlState;
 		this.constraint = details.constraint;
 		this.table = details.table;
@@ -119,23 +102,4 @@ export class VersionConflictError extends DatabaseError {
 			{ code: 'version-conflict' },
 		);
 	}
-}
-
-/** True when `error` is a mapped database error, optionally of one stable code. */
-export function isSqlError(
-	error: unknown,
-	code?: SqlErrorCode,
-): error is DatabaseError {
-	return (
-		error instanceof DatabaseError &&
-		(code === undefined || error.code === code)
-	);
-}
-
-/** True for the failures a retry of the whole transaction can cure. */
-export function isRetryable(error: unknown): boolean {
-	return (
-		isSqlError(error, 'serialization-failure') ||
-		isSqlError(error, 'deadlock-detected')
-	);
 }

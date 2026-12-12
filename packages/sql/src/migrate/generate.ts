@@ -1,5 +1,6 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { UsageError } from '../errors';
 import { nameTables, type SchemaObject } from '../schema';
 import {
 	type DiffOptions,
@@ -21,7 +22,7 @@ export const SNAPSHOT_FILE = 'snapshot.json';
 export async function loadSchema(modulePath: string): Promise<SchemaObject> {
 	const mod = (await import(resolve(modulePath))) as SchemaObject;
 	if (nameTables(mod).entries().length === 0)
-		throw new Error(`No table exported by ${modulePath}.`);
+		throw new UsageError(`No table exported by ${modulePath}.`);
 	return mod;
 }
 

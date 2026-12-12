@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { UsageError } from '../errors';
 import type { ColRef } from '../schema';
 import { UNACCENT_FUNCTION } from '../schema/search';
 import { type ParamCtx, qualified } from './context';
@@ -7,7 +8,9 @@ import { Computed } from './expr';
 function tsquery(column: ColRef, text: string, ctx: ParamCtx): string {
 	const config = column.search;
 	if (config === undefined)
-		throw new Error(`Column "${column.key}" is not a searchVector() column.`);
+		throw new UsageError(
+			`Column "${column.key}" is not a searchVector() column.`,
+		);
 	const param = `${ctx.push(text)}::text`;
 	const body = config.unaccent ? `${UNACCENT_FUNCTION}(${param})` : param;
 	return `websearch_to_tsquery('${config.language}'::regconfig, ${body})`;
