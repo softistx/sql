@@ -24,14 +24,26 @@ export class InvalidCursorError extends SqlError {
 
 /** A returned row did not match the schema derived from its tables. */
 export class RowValidationError extends SqlError {
+	/**
+	 * `write` is set when the rows came back from an insert, update or delete:
+	 * `committed` when the statement ran outside a transaction (it is done),
+	 * `uncommitted` inside one (it is rolled back if the transaction fails).
+	 */
 	constructor(
 		readonly index: number,
 		readonly issues: readonly z.core.$ZodIssue[],
+		readonly write?: 'committed' | 'uncommitted',
 	) {
 		super(
 			`Row ${index} does not match its schema: ${issues
 				.map((i) => `${i.path.join('.') || '(row)'}: ${i.message}`)
-				.join('; ')}`,
+				.join('; ')}${
+				write === 'committed'
+					? '. The write was committed: only reading its result back failed'
+					: write === 'uncommitted'
+						? '. The write is applied in the current transaction and commits with it unless the transaction fails'
+						: ''
+			}`,
 			'row-validation',
 		);
 	}

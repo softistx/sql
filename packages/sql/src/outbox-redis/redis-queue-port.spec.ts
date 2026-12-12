@@ -43,4 +43,14 @@ describe('redisQueuePort', () => {
 		const port = redisQueuePort({ queues: {} });
 		await expect(port.send(record('nope'))).rejects.toThrow('nope');
 	});
+
+	test('a topic named like an Object.prototype member is not a queue', async () => {
+		const port = redisQueuePort({ queues: {} });
+		await expect(port.send(record('toString'))).rejects.toThrow(
+			'No queue is registered',
+		);
+		await expect(port.send(record('constructor'))).rejects.toThrow(
+			'No queue is registered',
+		);
+	});
 });

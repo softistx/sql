@@ -190,4 +190,98 @@ describe.skipIf(!dbs.available)('outbox', () => {
 		await Bun.sleep(100);
 		expect(sent).toHaveLength(0);
 	});
+
+	test('a string payload, even a JSON-looking one, reaches the port as itself', async () => {
+		await reset();
+		await t.db.transaction(async (tx) => {
+			await enqueue(tx, { topic: 'a', payload: '{"a":1}' });
+			await enqueue(tx, { topic: 'a', payload: 'plain' });
+			await enqueue(tx, { topic: 'a', payload: { a: 1 } });
+		});
+		const { port, sent } = fakePort();
+		const relay = createOutboxRelay({ db: t.db, port });
+		expect(await relay.flush()).toBe(3);
+		expect(sent.map((r) => r.payload)).toEqual(['{"a":1}', 'plain', { a: 1 }]);
+	});
+
+	test('start resets on a failed listen and can be retried', async () => {
+		await reset();
+		const { port } = fakePort();
+		let fail = true;
+		const relay = createOutboxRelay({
+			db: t.db,
+			port,
+			pollIntervalMs: 20,
+			listener: async () => {
+				if (fail) throw new Error('no listen');
+				return async () => undefined;
+			},
+		});
+		await expect(relay.start()).rejects.toThrow('no listen');
+		fail = false;
+		await relay.start();
+		await relay.stop();
+	});
+
+	test('stop during start unsubscribes and leaves the relay stopped', async () => {
+		await reset();
+		const { port, sent } = fakePort();
+		let unlistened = 0;
+		let release: () => void = () => undefined;
+		const gate = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		const relay = createOutboxRelay({
+			db: t.db,
+			port,
+			pollIntervalMs: 20,
+			listener: async () => {
+				await gate;
+				return async () => {
+					unlistened++;
+				};
+			},
+		});
+		const starting = relay.start();
+		const stopping = relay.stop();
+		release();
+		await Promise.all([starting, stopping]);
+		expect(unlistened).toBe(1);
+		await t.db.transaction((tx) => enqueue(tx, { topic: 'a', payload: 1 }));
+		await Bun.sleep(100);
+		expect(sent).toHaveLength(0);
+	});
+
+	test('stop ends the drain after the batch in progress', async () => {
+		await reset();
+		await t.db.transaction(async (tx) => {
+			for (let i = 0; i < 6; i++) await enqueue(tx, { topic: 'a', payload: i });
+		});
+		const sent: unknown[] = [];
+		let stopped: Promise<void> | undefined;
+		const relayRef: { current?: ReturnType<typeof createOutboxRelay> } = {};
+		const relay = createOutboxRelay({
+			db: t.db,
+			batchSize: 2,
+			pollIntervalMs: 10_000,
+			port: {
+				async send(record) {
+					sent.push(record.payload);
+					stopped ??= relayRef.current?.stop();
+				},
+			},
+		});
+		relayRef.current = relay;
+		await relay.start();
+		await until(() => sent.length >= 1);
+		await stopped;
+		expect(sent).toHaveLength(2);
+	});
+
+	test('the claim has a partial index on created_at, id', async () => {
+		const [idx] = await t.db.query<{ def: string }>(
+			"select indexdef as def from pg_indexes where tablename = 'outbox' and indexdef like '%created_at, id%'",
+		);
+		expect(idx?.def).toContain('sent_at IS NULL');
+	});
 });

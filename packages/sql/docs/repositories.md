@@ -32,7 +32,7 @@ The added columns are part of `Row`, `Insert` and `Update`. Declaring one yourse
 - A repository over a tenant table refuses unscoped calls with `ScopeError`. `repo.unscoped(actor?)` is the explicit opt-out (admin jobs, migrations). It still obeys RLS for the connection's role.
 - `repo.scoped` on a table with no tenant option throws `ScopeError`, and so does an empty tenant id.
 - `repo.withActor(actor)` stamps an actor on a repository that has no tenant.
-- A scope set on a shared transaction stays set for the rest of that transaction.
+- A scoped call on a repository built over a `Tx` puts back the transaction's previous `app.tenant` when it ends, so a plain statement that follows still runs under the tenant the transaction had. A table without a tenant column opens no transaction for a single statement.
 
 ```ts
 const admin = db.repository(customers).unscoped(userId); // every tenant, on purpose
@@ -49,9 +49,9 @@ The migration diff emits, for a `tenant` table, `enable` and `force row level se
 
 | Method | Does |
 | --- | --- |
-| `findById(id, { withDeleted? })` | one row or `undefined` |
+| `findById(id, { withDeleted? })` | one row or `undefined`; `id` is typed as the primary-key column (`IdOf<T>`), as in `update`, `softDelete`, `restore` and `hardDelete` |
 | `findOne(where, { withDeleted? })` | the first row matching `where` |
-| `find({ where, orderBy, limit, withDeleted })` | rows; `where` is an expression or a partial row |
+| `find({ where, orderBy, limit, withDeleted })` | rows; `where` is an expression or an object of equalities (`null` is `is null`; an `undefined` value throws `UsageError`, since dropping it would match any row) |
 | `insert(values)` and `insertMany(rows)` | fills the tenant, the actors and the timestamps; returns the row(s) |
 | `update(id, patch, { expectedVersion, withDeleted })` | the updated row, or `undefined` when none matches |
 | `softDelete(id)` and `restore(id)` | with cascade, see below |

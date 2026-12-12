@@ -6,9 +6,9 @@ import { FindFirst, FindQuery } from '../relations/find';
 import { createLoader, type LoaderOptions } from '../relations/loader';
 import type { FindSpec, NodeSpec } from '../relations/spec';
 import type { RepoHost, RepoTx } from '../repository/repository';
+import { isNested, withTenant } from '../repository/tenant';
 import { type AnyTable, type ColRef, metaOf } from '../schema';
 import type { Operations } from './operations';
-import { TENANT_SETTING } from './transaction';
 import type { Executor } from './types';
 
 /** `find`, `findFirst` and `loader` limited to one tenant, see `Operations.scoped`. */
@@ -36,11 +36,17 @@ export function makeScoped(
 	const scoped: Runtime = {
 		...runtime,
 		executor: {
-			query: (text, params = []) =>
-				host().transaction(async (tx) => {
-					await tx.setLocal(TENANT_SETTING, tenantId);
-					return tx.query(text, params) as Promise<never[]>;
-				}),
+			query: (text, params = []) => {
+				const owner = host();
+				return owner.transaction((tx) =>
+					withTenant(
+						tx,
+						tenantId,
+						isNested(owner),
+						() => tx.query(text, params) as Promise<never[]>,
+					),
+				);
+			},
 		},
 	};
 	const find = (table: AnyTable, options: object = {}): FindQuery<never> =>

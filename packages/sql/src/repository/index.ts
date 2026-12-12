@@ -4,6 +4,7 @@ export type {
 	Connection,
 	ConnectionOptions,
 	Edge,
+	IdOf,
 	ManagedKey,
 	PageInfo,
 	ReadOptions,

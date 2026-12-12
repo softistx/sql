@@ -310,6 +310,15 @@ describe.skipIf(!dbs.available)('repositories on PostgreSQL', () => {
 		expect(await n.hardDelete(row.id)).toBe(true);
 	});
 
+	test('an undefined where value throws instead of matching any row', async () => {
+		const a = repo(app()).scoped(A);
+		await a.insert({ name: 'undef-target' });
+		const where = { name: undefined } as never;
+		await expect(a.findOne(where)).rejects.toBeInstanceOf(UsageError);
+		await expect(a.find({ where })).rejects.toBeInstanceOf(UsageError);
+		await expect(a.findOne({ deletedAt: null })).resolves.toBeDefined();
+	});
+
 	test('close', async () => {
 		for (const db of apps) await db.close();
 	});

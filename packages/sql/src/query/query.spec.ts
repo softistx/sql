@@ -235,10 +235,10 @@ describe('insert', () => {
 			.values({ number: 'A1', meta: { source: 'web' } })
 			.toSQL();
 		expect(text).toBe(
-			'insert into "order_headers" ("id", "number", "status", "total", "quantity", "meta") values ($1, $2, $3, $4, $5, $6::jsonb)',
+			'insert into "order_headers" ("id", "number", "status", "total", "quantity", "meta") values ($1, $2, $3, $4, $5, $6::text::jsonb)',
 		);
 		expect(params[0]).toMatch(UUID);
-		expect(params.slice(1)).toEqual(['A1', 'open', '0', 0, { source: 'web' }]);
+		expect(params.slice(1)).toEqual(['A1', 'open', '0', 0, '{"source":"web"}']);
 	});
 
 	test('many rows with different keys use default for the gaps', () => {
@@ -314,9 +314,9 @@ describe('update and delete', () => {
 			.returning({ status: orders.status })
 			.toSQL();
 		expect(text).toBe(
-			'update "order_headers" set "status" = $1, "removed_at" = $2, "meta" = $3::jsonb where ("order_headers"."id" = $4) returning "order_headers"."status" as "status"',
+			'update "order_headers" set "status" = $1, "removed_at" = $2, "meta" = $3::text::jsonb where ("order_headers"."id" = $4) returning "order_headers"."status" as "status"',
 		);
-		expect(params).toEqual(['paid', null, { source: 'x' }, 'o1']);
+		expect(params).toEqual(['paid', null, '{"source":"x"}', 'o1']);
 	});
 
 	test('update and delete without where are refused unless everyRow() says so', () => {
@@ -330,6 +330,27 @@ describe('update and delete', () => {
 		expect(db.delete(orders).everyRow().toSQL().text).toBe(
 			'delete from "order_headers"',
 		);
+	});
+
+	test('a condition that reduces to true counts as no where', () => {
+		const update = (c: ReturnType<typeof and>) =>
+			db.update(orders).set({ status: 'void' }).where(c);
+		expect(() => update(and()).toSQL()).toThrow('without where');
+		expect(() => update(and(undefined, undefined)).toSQL()).toThrow(
+			'without where',
+		);
+		expect(() => update(or(and(), eq(orders.id, 'o1'))).toSQL()).toThrow(
+			'without where',
+		);
+		expect(() => db.delete(orders).where(and()).toSQL()).toThrow(
+			'without where',
+		);
+		expect(db.delete(orders).where(and()).everyRow().toSQL().text).toBe(
+			'delete from "order_headers"',
+		);
+		// An empty or() is false: it matches nothing, so it is safe.
+		expect(update(or()).toSQL().text).toContain('where (false)');
+		expect(update(and(eq(orders.id, 'o1'))).toSQL().text).toContain('where');
 	});
 
 	test('all() after returning() still runs the statement and returns its rows', async () => {

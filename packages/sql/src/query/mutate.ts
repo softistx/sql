@@ -47,13 +47,14 @@ const dbNameOf = (t: AnyTable, key: string): string =>
 	columnOf(t, key).meta.dbName ?? (refsOf(t)[key] as ColRef).dbName;
 
 /**
- * Writes one value: an expression inline, a JSON value as `$n::jsonb`, the rest as a parameter.
- * A JSON value is bound as is: Bun.SQL encodes it, and a pre-stringified one would be stored as a JSON string.
+ * Writes one value: an expression inline, a JSON value as `$n::text::jsonb`
+ * (stringified here, so a string, a number or a boolean is stored as itself and
+ * a JSON-looking string stays a string), the rest as a parameter.
  */
 function writeValue(column: AnyColumn, value: unknown, ctx: ParamCtx): string {
 	if (value instanceof Expr) return value.build(ctx);
 	if (column.meta.sqlType === 'jsonb' && value !== null) {
-		return `${ctx.push(value)}::jsonb`;
+		return `${ctx.push(JSON.stringify(value))}::text::jsonb`;
 	}
 	return ctx.push(value);
 }
@@ -131,8 +132,9 @@ export class ReturningQuery<R> extends Runnable<R> {
 	protected shape(): RowShape {
 		const table = this.table;
 		const fields = this.fields;
-		if (!fields) return { schema: () => selectSchema(table) };
+		if (!fields) return { write: true, schema: () => selectSchema(table) };
 		return {
+			write: true,
 			schema: () =>
 				z.object(
 					Object.fromEntries(
@@ -275,14 +277,15 @@ function writeWhere(
 	verb: string,
 	ctx: ParamCtx,
 ): string {
-	if (conditions.length === 0) {
+	const narrowing = conditions.filter((c) => !c.matchesAll);
+	if (narrowing.length === 0) {
 		if (!all)
 			throw new UsageError(
 				`${verb} without where would touch every row: add where(...) or everyRow()`,
 			);
 		return '';
 	}
-	return ` where ${conditions.map((c) => `(${c.build(ctx)})`).join(' and ')}`;
+	return ` where ${narrowing.map((c) => `(${c.build(ctx)})`).join(' and ')}`;
 }
 
 interface Filtered {

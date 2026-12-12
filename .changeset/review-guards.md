@@ -1,0 +1,5 @@
+---
+'@softistx/sql': patch
+---
+
+Guard match-all writes and fix tenant and savepoint handling found in review: an update or delete whose condition reduces to true (an empty `and()`) throws unless `.everyRow()` is called; an `undefined` value in a repository `where` throws and the `Where` type refuses it; repository ids are typed as the primary-key column; savepoints of one `Tx` run one at a time and `tx.scoped(...)` and scoped repository calls restore the previous `app.tenant`; a repository call on a table without a tenant column opens no transaction; jsonb values are stored as the JSON value they are (strings, numbers, booleans and JSON-looking strings included) and the outbox relay no longer re-parses string payloads; the relay's `start()` and `stop()` lifecycle is race-free and `stop()` waits only for the batch in progress; the outbox gets a partial index for the relay's claim; a row-validation error after a write says whether it committed; `setIsolation` checks its level at run time; `redisQueuePort` looks queues up as own keys.
