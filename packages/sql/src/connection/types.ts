@@ -3,9 +3,7 @@ import type { Instrument } from './instrument';
 import type { Operations } from './operations';
 
 export type IsolationLevel =
-	| 'read committed'
-	| 'repeatable read'
-	| 'serializable';
+	'read committed' | 'repeatable read' | 'serializable';
 
 export interface RetryOptions {
 	/** Total attempts, the first included. Default 3. */
