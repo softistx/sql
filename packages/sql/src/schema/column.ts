@@ -4,11 +4,7 @@ import type { SearchConfig, SearchSpec } from './search';
 import type { AnyTable } from './table';
 
 export type ReferentialAction =
-	| 'cascade'
-	| 'restrict'
-	| 'set null'
-	| 'set default'
-	| 'no action';
+	'cascade' | 'restrict' | 'set null' | 'set default' | 'no action';
 
 export interface ForeignKeyOptions {
 	readonly onDelete?: ReferentialAction;

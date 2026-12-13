@@ -15,8 +15,7 @@ export type RowKey<T extends AnyTable> = keyof Row<T> & string;
 
 /** A column key, or `[key, direction]`. */
 export type RepoOrderBy<T extends AnyTable> =
-	| RowKey<T>
-	| readonly [RowKey<T>, 'asc' | 'desc'];
+	RowKey<T> | readonly [RowKey<T>, 'asc' | 'desc'];
 
 /**
  * A condition built with the query builder, or equalities on columns (`null`
@@ -24,8 +23,7 @@ export type RepoOrderBy<T extends AnyTable> =
  * `UsageError`, since dropping it would widen the match.
  */
 export type Where<T extends AnyTable> =
-	| Expr
-	| { [K in RowKey<T>]?: Exclude<Row<T>[K], undefined> };
+	Expr | { [K in RowKey<T>]?: Exclude<Row<T>[K], undefined> };
 
 /**
  * The type of a table's primary-key column: what `findById`, `update` and the
