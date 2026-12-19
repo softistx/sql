@@ -25,7 +25,7 @@ The target is under 15 % over raw for the simple scenarios (insert one, select b
 ## The machine
 
 - Apple M5 Pro, 18 cores, a shared laptop: other work ran beside the suite, which is why the figures carry the margin above.
-- Bun 1.4.5.
+- Bun 1.5.0.
 - PostgreSQL 17.12 (`postgres:17-alpine`) in the compose container `softistx-sql-test`, **limited to 1 CPU and 512 MB** (`compose.yaml`), on `localhost`. The database, not the driver, is the bottleneck on every row: a round trip is about 100 µs.
 - Every variant connects as the same non-superuser role, with a pool of 4, so row-level security applies to scenario 7.
 - `NODE_ENV=production`: row validation off for `@softistx/sql`.

@@ -32,13 +32,13 @@
 		"@changesets/changelog-github": "^1.0.1",
 		"@changesets/cli": "^3.2.0",
 		"@changesets/parse": "^1.1.0",
-		"@types/bun": "^1.4.5",
+		"@types/bun": "^1.5.0",
 		"drizzle-orm": "^0.45.4",
 		"mitata": "^1.0.34",
-		"typescript": "~7.0.2"
+		"typescript": "~7.1.2"
 	},
 	"overrides": {
-		"typescript": "~7.0.2"
+		"typescript": "~7.1.2"
 	},
-	"packageManager": "bun@1.4.5"
+	"packageManager": "bun@1.5.0"
 }
