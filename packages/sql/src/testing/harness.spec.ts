@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { afterEach, describe, expect, test } from 'bun:test';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -139,12 +139,32 @@ describe.skipIf(!dbs.available)('template from migrations', () => {
 });
 
 describe('unreachable server', () => {
+	const url = 'postgres://postgres:x@127.0.0.1:1/postgres';
+	const ci = process.env['CI'];
+	const testUrlEnv = process.env['SQL_TEST_URL'];
+	const restore = (name: string, value: string | undefined): void => {
+		if (value === undefined) delete process.env[name];
+		else process.env[name] = value;
+	};
+
+	afterEach(() => {
+		restore('CI', ci);
+		restore('SQL_TEST_URL', testUrlEnv);
+	});
+
 	test('is unavailable and says so when used', async () => {
-		const down = await createTestDatabases({
-			url: 'postgres://postgres:x@127.0.0.1:1/postgres',
-		});
+		delete process.env['CI'];
+		const down = await createTestDatabases({ url });
 		expect(down.available).toBe(false);
 		const handle = down.useTestDb();
 		expect(() => handle.db).toThrow('no PostgreSQL is reachable');
+	});
+
+	test('fails in CI, where database specs never skip', async () => {
+		process.env['CI'] = 'true';
+		process.env['SQL_TEST_URL'] = url;
+		await expect(createTestDatabases({ url })).rejects.toThrow(
+			'database specs do not skip there',
+		);
 	});
 });
