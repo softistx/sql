@@ -78,7 +78,7 @@
 		]
 	},
 	"devDependencies": {
-		"@softistx/redis": "0.24.2",
+		"@softistx/redis": "0.24.4",
 		"@softistx/telemetry": "^0.5.1",
 		"@types/bun": "^1.5.0",
 		"zod": "^4.6.7"
