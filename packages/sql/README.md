@@ -83,7 +83,7 @@ A complete, compiling tour is in [`examples/orders`](https://github.com/softistx
 ## What you get
 
 - **Schema in TypeScript.** Tables, columns, indexes, foreign keys (indexed for you), enums, typed JSONB and full-text search vectors. `Row`, `Insert` and `Update` types and Zod schemas are derived. [Guide](https://github.com/softistx/sql/blob/develop/packages/sql/docs/schema.md).
-- **A query builder and typed raw SQL.** Selects, joins, aggregates, upserts, CTEs, JSON path operators, ranked search, and a `db.sql` template for the rest. Every statement is parameterised. [Guide](https://github.com/softistx/sql/blob/develop/packages/sql/docs/query.md).
+- **A query builder and typed raw SQL.** Selects, joins (with table aliases for self-joins), aggregates, upserts, CTEs, JSON path operators, ranked search, and a `db.sql` template for the rest. Every statement is parameterised. [Guide](https://github.com/softistx/sql/blob/develop/packages/sql/docs/query.md).
 - **Relations in one statement.** `one` and `many` (and many-to-many), `with` to any depth, a batch loader for resolvers. A `one` over a not-null foreign key is typed non-null. [Guide](https://github.com/softistx/sql/blob/develop/packages/sql/docs/relations.md).
 - **Repositories.** Tenant scope enforced by row-level security and in code, soft delete with cascade, actor stamps, optimistic versions, cursor pagination. [Guide](https://github.com/softistx/sql/blob/develop/packages/sql/docs/repositories.md).
 - **Multi-tenant by default.** `db.transaction(fn, { tenant })`, `db.scoped(tenant)`, RLS policies generated for you, and a `tenant-not-set` error instead of an empty result.
@@ -112,7 +112,7 @@ PostgreSQL only, Bun only.
 
 ## API
 
-- Tables: `table`, `uuid`, `uuidPrimaryKey`, `text`, `integer`, `bigint`, `numeric`, `boolean`, `timestamptz`, `enumeration`, `jsonb`, `searchVector`, `now`, `sqlExpr`, `unique`, `index`.
+- Tables: `table`, `alias`, `uuid`, `uuidPrimaryKey`, `text`, `integer`, `bigint`, `numeric`, `boolean`, `timestamptz`, `enumeration`, `jsonb`, `searchVector`, `now`, `sqlExpr`, `unique`, `index`.
 - Types: `Row`, `Insert`, `Update`, and `selectSchema`, `insertSchema`, `updateSchema`.
 - Database: `createDb`, then on a `Db` or a `Tx`: `select`, `insert`, `update`, `delete`, `sql`, `find`, `findFirst`, `loader`, `repository`, `scoped`, `query`. `Db` adds `transaction` and `close`; `Tx` adds `setLocal`.
 - Expressions: `eq ne gt gte lt lte between like ilike isNull isNotNull inArray notInArray exists and or not`, `count countDistinct sum avg min max`, `json*` and `matches`, `rank`, `excluded`, `cte`.

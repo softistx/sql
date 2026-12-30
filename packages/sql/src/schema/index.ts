@@ -1,4 +1,10 @@
 export {
+	type Alias,
+	type AliasedColumns,
+	alias,
+	type PlainTable,
+} from './alias';
+export {
 	type AnyColumn,
 	bigint,
 	boolean,

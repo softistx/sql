@@ -1,5 +1,7 @@
+import { UsageError } from '../../errors';
 import type { AnyTable } from '../../schema';
 import { ColRef } from '../../schema';
+import { aliasOf } from '../../schema/alias';
 import { type ParamCtx, qualified, quote, tableSql } from '../context';
 import { refsOf } from '../tables';
 import type { SelectState } from './types';
@@ -13,6 +15,30 @@ export const tablesOf = (s: SelectState): readonly AnyTable[] => [
 /** A select of whole rows over joins: each table's columns are aliased `<table>.<column>`. */
 export const isNested = (s: SelectState): boolean =>
 	s.fields === undefined && s.joins.length > 0;
+
+/**
+ * Refuses two references a query could not tell apart: the same name in SQL,
+ * or, in a select of whole rows over joins, the same key in the result.
+ */
+function checkNames(s: SelectState, ctx: ParamCtx): void {
+	const names = new Set<string>();
+	const keys = new Set<string>();
+	for (const t of tablesOf(s)) {
+		const name = aliasOf(t)?.name ?? ctx.names.nameOf(t);
+		if (names.has(name))
+			throw new UsageError(
+				`Two tables are named "${name}" in this query: give one an alias`,
+			);
+		names.add(name);
+		if (!isNested(s)) continue;
+		const key = ctx.names.keyOf(t);
+		if (keys.has(key))
+			throw new UsageError(
+				`Two tables have the key "${key}" in this query's rows: use another alias name`,
+			);
+		keys.add(key);
+	}
+}
 
 function writeList(s: SelectState, ctx: ParamCtx): string {
 	const fields = s.fields;
@@ -36,6 +62,7 @@ function writeList(s: SelectState, ctx: ParamCtx): string {
 
 /** The query without its `with` prefix (a CTE body). */
 export function buildSelectBody(s: SelectState, ctx: ParamCtx): string {
+	checkNames(s, ctx);
 	const parts: string[] = [];
 	parts.push(`select ${s.distinct ? 'distinct ' : ''}${writeList(s, ctx)}`);
 	parts.push(`from ${tableSql(s.root, ctx)}`);

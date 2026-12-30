@@ -243,6 +243,22 @@ Plain `Error`s, raised before any query:
 
 ## Queries and schema
 
+### `Two tables are named "…" in this query: give one an alias`
+
+Code `invalid-usage`. A table, or an alias name, appears twice in `from` and the joins. Give the second reference its own name with [`alias`](query.md#table-aliases): `.innerJoin(alias(orderLines, 'other'), …)`.
+
+### `Two tables have the key "…" in this query's rows: use another alias name`
+
+Code `invalid-usage`. In a select of all columns over several tables, each row is keyed by the alias name or the table's key in the schema, and an alias was named like the key of another table (`orderLines` for `order_lines`). Rename the alias, or select named columns.
+
+### `… does not take an alias ("…"): pass the table itself`
+
+Code `invalid-usage`. An [alias](query.md#table-aliases) was given to `insert`, `update`, `delete`, `find`, `loader`, `repository` or `relations`. Aliases are for `from` and `join`; TypeScript already refuses these calls.
+
+### `Alias name "…" …`
+
+Code `invalid-usage`. `alias()` refused the name: it is empty, contains `.` or a NUL, is `__proto__`, or is longer than 63 bytes, which PostgreSQL would cut short.
+
 ### `update without where would touch every row: add where(...) or everyRow()`
 
 `UsageError`; `delete` likewise. The statement has no `where`. Add one, or say you mean every row with `.everyRow()`:

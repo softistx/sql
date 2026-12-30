@@ -13,7 +13,8 @@ import {
 import type { FindSpec, NodeSpec } from '../relations/spec';
 import type { FindOptions, FindRow, WithArg } from '../relations/types';
 import { Repository } from '../repository/repository';
-import type { AnyTable, ColRef, Row, SchemaNames } from '../schema';
+import type { AnyTable, ColRef, PlainTable, Row, SchemaNames } from '../schema';
+import { refuseAlias } from '../schema/alias';
 import { makeScoped, type Scoped, type ScopeHost } from './scoped';
 import type { Executor } from './types';
 
@@ -29,28 +30,28 @@ export interface Operations<S extends SchemaShape = SchemaShape>
 	/** `select().from(t)` takes every column; `select({ a: t.a, n: count() })` picks and names. */
 	select(): SelectStart<undefined, S>;
 	select<const F extends Fields>(fields: F): SelectStart<F, S>;
-	insert<T extends AnyTable>(table: T): InsertQuery<T>;
-	update<T extends AnyTable>(table: T): UpdateQuery<T>;
-	delete<T extends AnyTable>(table: T): DeleteQuery<T>;
+	insert<T extends PlainTable>(table: T): InsertQuery<T>;
+	update<T extends PlainTable>(table: T): UpdateQuery<T>;
+	delete<T extends PlainTable>(table: T): DeleteQuery<T>;
 	/** A tagged template: values become parameters, columns and tables quoted names. */
 	readonly sql: ReturnType<typeof makeSql>;
 	/** A table and the relations asked for, as one statement and a typed tree. */
 	find<
-		T extends AnyTable,
+		T extends PlainTable,
 		const W extends WithArg<S, T> = Record<never, never>,
 	>(table: T, options?: FindOptions<S, T, W>): FindQuery<FindRow<S, T, W>>;
 	findFirst<
-		T extends AnyTable,
+		T extends PlainTable,
 		const W extends WithArg<S, T> = Record<never, never>,
 	>(table: T, options?: FindOptions<S, T, W>): FindFirst<FindRow<S, T, W>>;
 	/** A per-request batching loader, see `Loader`. Create one per request. */
-	loader<T extends AnyTable, V, Sc = never>(
+	loader<T extends PlainTable, V, Sc = never>(
 		table: T,
 		key: ColRef<unknown, string, V, boolean>,
 		options?: LoaderOptions<Sc>,
 	): Loader<Row<T>, V>;
 	/** Typed access to one table, with scoping, soft delete and versions. */
-	repository<T extends AnyTable>(table: T): Repository<T>;
+	repository<T extends PlainTable>(table: T): Repository<T>;
 	/**
 	 * `find`, `findFirst` and `loader` limited to one tenant. Each statement runs
 	 * in a transaction that sets `app.tenant`, so row-level security passes, and
@@ -77,9 +78,18 @@ export function makeOperations<S extends SchemaShape>(
 		query: (text: string, params: readonly unknown[] = []) =>
 			runtime.executor.query(text, params),
 		select: (fields?: Fields) => new SelectStart(fields, runtime),
-		insert: (table: AnyTable) => new InsertQuery(runtime, table),
-		update: (table: AnyTable) => new UpdateQuery(runtime, table),
-		delete: (table: AnyTable) => new DeleteQuery(runtime, table),
+		insert: (table: AnyTable) => {
+			refuseAlias(table, 'insert');
+			return new InsertQuery(runtime, table);
+		},
+		update: (table: AnyTable) => {
+			refuseAlias(table, 'update');
+			return new UpdateQuery(runtime, table);
+		},
+		delete: (table: AnyTable) => {
+			refuseAlias(table, 'delete');
+			return new DeleteQuery(runtime, table);
+		},
 		sql: makeSql(runtime),
 		find,
 		findFirst: (table: AnyTable, options?: object) =>
@@ -88,13 +98,15 @@ export function makeOperations<S extends SchemaShape>(
 			table: AnyTable,
 			key: ColRef<unknown, string, unknown, boolean>,
 			options?: LoaderOptions<unknown>,
-		) =>
-			createLoader(
+		) => {
+			refuseAlias(table, 'loader');
+			return createLoader(
 				(where) =>
 					new SelectStart(undefined, runtime).from(table).where(where).all(),
 				key,
 				options,
-			),
+			);
+		},
 		repository: (table: AnyTable) => new Repository(host(), table),
 		scoped: (tenantId: string) => makeScoped(runtime, host, tenantId),
 	};

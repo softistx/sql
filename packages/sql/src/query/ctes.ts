@@ -1,4 +1,5 @@
 import type { AnyTable } from '../schema';
+import { aliasOf } from '../schema/alias';
 import { type ParamCtx, quote } from './context';
 
 /** A registered common table expression: its name, body and the tables its body reads. */
@@ -19,7 +20,7 @@ export function collectCtes(tables: readonly AnyTable[]): CteDef[] {
 	const out: CteDef[] = [];
 	const seen = new Set<CteDef>();
 	const visit = (t: AnyTable): void => {
-		const def = registry.get(t);
+		const def = registry.get(aliasOf(t)?.source ?? t);
 		if (!def || seen.has(def)) return;
 		seen.add(def);
 		for (const used of def.uses) visit(used);

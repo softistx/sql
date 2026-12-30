@@ -1,4 +1,5 @@
 import type { AnyTable, ColRef } from '../schema';
+import { aliasOf } from '../schema/alias';
 
 /** A compiled statement: positional parameters only, never an interpolated value. */
 export interface Compiled {
@@ -35,9 +36,13 @@ export interface Buildable {
 export const quote = (name: string): string =>
 	`"${name.replaceAll('"', '""')}"`;
 
-/** A table as `from` writes it: its quoted database name. */
-export const tableSql = (t: AnyTable, ctx: ParamCtx): string =>
-	quote(ctx.names.nameOf(t));
+/** A table as `from` writes it: its quoted database name, and `as` its alias. */
+export const tableSql = (t: AnyTable, ctx: ParamCtx): string => {
+	const aliased = aliasOf(t);
+	return aliased
+		? `${quote(ctx.names.nameOf(aliased.source))} as ${quote(aliased.name)}`
+		: quote(ctx.names.nameOf(t));
+};
 
 /** A column as an expression writes it: `"orders"."total"`, or under its query alias. */
 export const qualified = (ref: ColRef, ctx: ParamCtx): string =>

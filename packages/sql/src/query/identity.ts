@@ -1,4 +1,5 @@
 import type { AnyTable, ColumnMap, ColumnsOf, Row } from '../schema';
+import type { AliasInfo, aliasTag } from '../schema/alias';
 
 /**
  * Whether two column maps are the same type, by mutual assignability: a map
@@ -19,18 +20,20 @@ export type Member<C, U> = true extends (U extends unknown ? Same<C, U> : never)
 /** What a schema object holds under its keys, tables and everything else. */
 export type SchemaShape = Readonly<Record<string, unknown>>;
 
-/** The key a table has in the schema `Sch`; a CTE table carries its own name. */
+/** The key a table has in the schema `Sch`; an alias and a CTE table carry their own name. */
 export type KeyIn<Sch, T extends AnyTable> = T extends {
-	readonly cteName: infer N extends string;
+	readonly [aliasTag]: AliasInfo<infer N>;
 }
 	? N
-	: {
-			[K in keyof Sch & string]: Sch[K] extends AnyTable
-				? Same<ColumnsOf<Sch[K]>, ColumnsOf<T>> extends true
-					? K
-					: never
-				: never;
-		}[keyof Sch & string];
+	: T extends { readonly cteName: infer N extends string }
+		? N
+		: {
+				[K in keyof Sch & string]: Sch[K] extends AnyTable
+					? Same<ColumnsOf<Sch[K]>, ColumnsOf<T>> extends true
+						? K
+						: never
+					: never;
+			}[keyof Sch & string];
 
 /** The row type of a table in `Sch`, by its key. */
 export type RowOf<Sch, K extends keyof Sch> = Sch[K] extends AnyTable

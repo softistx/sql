@@ -8,7 +8,7 @@ What a consumer of `@softistx/sql` gets, in order. No dates. The package ships a
 
 ## Next
 
-- Table aliases, so a table can be joined twice and joined to itself in the query builder.
+Nothing planned yet.
 
 ## Later
 
@@ -25,6 +25,10 @@ What a consumer of `@softistx/sql` gets, in order. No dates. The package ships a
 - Down migrations: a migration is fixed forward by a new one.
 
 ## Shipped
+
+### Table aliases
+
+- `alias(table, name)`, so a table can be joined twice and joined to itself in the query builder, with typed columns and left-join nullability for each reference.
 
 ### Benchmarks
 

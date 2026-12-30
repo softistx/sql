@@ -28,7 +28,7 @@ points, peers and the docs it ships.
 | --- | --- |
 | declaring tables, indexes, JSONB or search vectors | `docs/schema.md` |
 | opening the db, a transaction, handling an error | `docs/connection.md` |
-| writing a select, an upsert, a CTE or raw SQL | `docs/query.md` |
+| writing a select, a self-join (`alias`), an upsert, a CTE or raw SQL | `docs/query.md` |
 | loading a tree, a batch loader, `db.scoped(tenant)` | `docs/relations.md` |
 | tenant scope, soft delete, versions, pagination | `docs/repositories.md` |
 | changing the schema, running migrations | `docs/migrations.md` |
