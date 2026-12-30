@@ -106,7 +106,7 @@ export function createLoader<R, V, S = never>(
 				};
 				batch = created;
 				batches.set(scopeKey, created);
-				Promise.resolve().then(() =>
+				void Promise.resolve().then(() =>
 					process.nextTick(() => void dispatch(scopeKey, created)),
 				);
 			}

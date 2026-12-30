@@ -64,7 +64,7 @@
 	"scripts": {
 		"build": "bun run ../../build.ts",
 		"test": "bun test src --pass-with-no-tests",
-		"typecheck": "bun check"
+		"typecheck": "bun check --no-script"
 	},
 	"nxgt": {
 		"entrypoints": [
@@ -78,8 +78,8 @@
 		]
 	},
 	"devDependencies": {
-		"@softistx/redis": "0.24.4",
-		"@softistx/telemetry": "^0.5.1",
+		"@softistx/redis": "0.25.1",
+		"@softistx/telemetry": "^0.5.2",
 		"@types/bun": "^1.5.0",
 		"zod": "^4.6.7"
 	},
