@@ -39,6 +39,8 @@ jobs:
         uses: ./.github/actions/setup
       - name: Lint code
         run: bunx biome ci
+      - name: No floating promises
+        run: bun run lint:promises
       - name: Changesets name published packages
         run: bun run changeset:private
       - name: Build packages

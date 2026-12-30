@@ -50,7 +50,7 @@ describe.skipIf(!dbs.available)('repositories on PostgreSQL', () => {
 	test('a tenant table refuses unscoped access', async () => {
 		const p = repo(app());
 		expect(() => p.find()).toThrow(ScopeError);
-		expect(p.find()).rejects.toBeInstanceOf(ScopeError);
+		await expect(p.find()).rejects.toBeInstanceOf(ScopeError);
 		expect(() => app().repository(notes).scoped(A)).toThrow(ScopeError);
 	});
 
