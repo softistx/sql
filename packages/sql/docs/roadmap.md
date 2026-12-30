@@ -8,7 +8,7 @@ The same plan is kept at the repository root. What a consumer of `@softistx/sql`
 
 ## Next
 
-- Table aliases, so a table can be joined twice and joined to itself in the query builder.
+Nothing planned yet.
 
 ## Later
 
@@ -25,6 +25,10 @@ The same plan is kept at the repository root. What a consumer of `@softistx/sql`
 - Down migrations: a migration is fixed forward by a new one.
 
 ## Shipped
+
+### Table aliases
+
+- `alias(table, name)`, so a table can be joined twice and joined to itself in the query builder, with typed columns and left-join nullability for each reference.
 
 ### Benchmarks
 

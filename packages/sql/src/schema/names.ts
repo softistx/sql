@@ -1,4 +1,5 @@
 import { UsageError } from '../errors';
+import { aliasOf } from './alias';
 import { toSnakeCase } from './naming';
 import { type AnyTable, metaOf, tableMeta } from './table';
 
@@ -43,6 +44,8 @@ export class SchemaNames {
 
 	/** The database name of a table; throws when the schema object does not hold it. */
 	nameOf(t: AnyTable): string {
+		const aliased = aliasOf(t);
+		if (aliased) return this.nameOf(aliased.source);
 		const meta = metaOf(t);
 		if (meta.inline && meta.explicitName !== undefined)
 			return meta.explicitName;
@@ -54,8 +57,13 @@ export class SchemaNames {
 		return found.name;
 	}
 
-	/** The key a table has in the schema object (the key of select-all results). */
+	/** The key of a table in select-all results: its schema key, or its alias. */
 	keyOf(t: AnyTable): string {
+		const aliased = aliasOf(t);
+		if (aliased) {
+			this.keyOf(aliased.source);
+			return aliased.name;
+		}
 		const meta = metaOf(t);
 		if (meta.inline && meta.explicitName !== undefined)
 			return meta.explicitName;
@@ -95,7 +103,7 @@ export function nameTables(schema: SchemaObject): SchemaNames {
 			sets.push(value);
 			continue;
 		}
-		if (!isTable(value)) continue;
+		if (!isTable(value) || aliasOf(value)) continue;
 		const known = tables.get(value);
 		if (known)
 			throw new UsageError(

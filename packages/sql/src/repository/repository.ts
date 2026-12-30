@@ -12,6 +12,7 @@ import {
 	type UpdateQuery,
 } from '../query';
 import type { AnyTable, ColRef, Row, SchemaNames } from '../schema';
+import { refuseAlias } from '../schema/alias';
 import { cascade, childrenOf } from './cascade';
 import { connectionPage, planConnection } from './connection';
 import type { OrderColumn } from './cursor';
@@ -85,6 +86,7 @@ export class Repository<T extends AnyTable> {
 		readonly table: T,
 		private readonly scope: Scope = { unscoped: false },
 	) {
+		refuseAlias(table, 'repository');
 		this.f = factsOf(table, db.names.nameOf(table));
 	}
 

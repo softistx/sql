@@ -8,6 +8,7 @@ import type { FindSpec, NodeSpec } from '../relations/spec';
 import type { RepoHost, RepoTx } from '../repository/repository';
 import { inTenant } from '../repository/tenant';
 import { type AnyTable, type ColRef, metaOf } from '../schema';
+import { refuseAlias } from '../schema/alias';
 import type { Operations } from './operations';
 import type { Executor } from './types';
 
@@ -61,6 +62,7 @@ export function makeScoped(
 			key: ColRef<unknown, string, unknown, boolean>,
 			options?: LoaderOptions<unknown>,
 		) => {
+			refuseAlias(table, 'loader');
 			const column = tenantColumn(table);
 			return createLoader(
 				(where) =>

@@ -56,7 +56,35 @@ rows[0]?.orderLines.quantity;
 rows[0]?.customers?.name;
 ```
 
-A table can be joined once per query (no table aliases yet).
+A table named twice in one query needs an [alias](#table-aliases).
+
+## Table aliases
+
+`alias(table, name)` is a second reference to a table, with its own columns. Use it to join a table to itself, or one table twice.
+
+```ts
+import { alias, eq, gt } from '@softistx/sql';
+
+const line = alias(orderLines, 'line');
+const other = alias(orderLines, 'other');
+
+// Pairs of lines of one order, the second one dearer.
+const pairs = await db
+	.select({ line: line.id, dearer: other.id })
+	.from(line)
+	.leftJoin(other, eq(other.orderId, line.orderId))
+	.where(gt(other.unitPrice, line.unitPrice));
+pairs[0]?.line; // string
+pairs[0]?.dearer; // string | null: `other` is left-joined, `line` is not
+```
+
+- The SQL is `"order_lines" as "line"`, and every column of the reference is written `"line"."…"`. Raw SQL does the same: `${line}` writes the table and its alias, `${line.id}` the column.
+- A select of all columns keys each alias's object by its name (`rows[0]?.other?.quantity`).
+- Two references of one table have separate types: a left join of one does not make the other `| null`. Write the name as a literal, since a `string` variable cannot tell two aliases apart.
+- A name is quoted like any identifier. It may not be empty, contain `.` or a NUL, be `__proto__`, or be longer than 63 bytes, the limit of PostgreSQL.
+- Two references with the same name in one query are refused. Each subquery has its own names.
+- An alias is for reading: `from` and `join`. `insert`, `update`, `delete`, `find`, `findFirst`, `loader`, `repository` and `relations` take the table itself.
+- A CTE can be aliased like a table.
 
 ## Conditions
 

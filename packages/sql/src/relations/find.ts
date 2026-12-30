@@ -9,6 +9,7 @@ import {
 } from '../query/run';
 import { refsOf } from '../query/tables';
 import type { AnyTable } from '../schema';
+import { refuseAlias } from '../schema/alias';
 import { decodeRoot, resultSchema } from './decode';
 import type { RelRecord } from './define';
 import {
@@ -27,6 +28,7 @@ export class FindQuery<Row> extends Runnable<Row> {
 		runtime: Runtime,
 	) {
 		super(runtime);
+		refuseAlias(spec.table, 'find');
 	}
 
 	private relationsOf = (table: AnyTable): RelRecord =>

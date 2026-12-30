@@ -5,9 +5,11 @@ import {
 	type ColumnsOf,
 	describeTable,
 	metaOf,
+	type PlainTable,
 	type PrimaryKeys,
 	relationSetTag,
 } from '../schema';
+import { refuseAlias } from '../schema/alias';
 
 /** The columns that join a join table to both sides of a many-to-many. */
 export interface Through {
@@ -101,17 +103,22 @@ export type OneNullable<
 	: true;
 
 export interface RelationBuilders {
-	one<T extends AnyTable, V, Nn extends boolean, K extends string>(
+	one<T extends PlainTable, V, Nn extends boolean, K extends string>(
 		target: T,
 		options: OneOptions<V, Nn, K>,
 	): One<T, OneNullable<T, K, Nn>>;
-	many<T extends AnyTable>(target: T, options: ManyOptions): Many<T>;
+	many<T extends PlainTable>(target: T, options: ManyOptions): Many<T>;
 }
 
 const builders: RelationBuilders = {
-	one: (target, options) => new One(target, options.from, options.to) as never,
-	many: (target, options) =>
-		new Many(target, options.from, options.to, options.through),
+	one: (target, options) => {
+		refuseAlias(target, 'one');
+		return new One(target, options.from, options.to) as never;
+	},
+	many: (target, options) => {
+		refuseAlias(target, 'many');
+		return new Many(target, options.from, options.to, options.through);
+	},
 };
 
 /** The relations declared on one table. */
@@ -129,10 +136,11 @@ export interface RelationSet<
  * `relations(orders, ({ one, many }) => ({ lines: many(orderLines, { from: orders.id, to: orderLines.orderId }) }))`.
  * Export the result from the schema module: the db finds it there.
  */
-export function relations<T extends AnyTable, const R extends RelRecord>(
+export function relations<T extends PlainTable, const R extends RelRecord>(
 	table: T,
 	build: (b: RelationBuilders) => R,
 ): RelationSet<T, R> {
+	refuseAlias(table, 'relations');
 	const rels = build(builders);
 	const columns = metaOf(table).columns;
 	for (const name of Object.keys(rels)) {
