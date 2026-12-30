@@ -1,6 +1,6 @@
 {
 	"name": "@softistx/sql",
-	"version": "1.0.1",
+	"version": "1.1.0",
 	"description": "A Bun-native, type-safe ORM for PostgreSQL, built on Bun.SQL",
 	"license": "MIT",
 	"type": "module",
