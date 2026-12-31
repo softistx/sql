@@ -13,7 +13,7 @@ runs:
     # loads use Set.prototype.difference, Node 22+): the runners'
     # system Node may be older (18 on the self-hosted ones).
     - name: Setup Node
-      uses: actions/setup-node@v4
+      uses: actions/setup-node@v7
       with:
         node-version: '24'
     # The runners carry no Bun, and the version must match the one
@@ -27,7 +27,7 @@ runs:
     # installs from disk, not from the registry.
     - name: Cache Bun's install cache
       if: inputs.save-cache == 'true'
-      uses: actions/cache@v4
+      uses: actions/cache@v6
       with:
         path: ~/.bun/install/cache
         key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
@@ -35,7 +35,7 @@ runs:
           bun-${{ runner.os }}-
     - name: Restore Bun's install cache
       if: inputs.save-cache != 'true'
-      uses: actions/cache/restore@v4
+      uses: actions/cache/restore@v6
       with:
         path: ~/.bun/install/cache
         key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}

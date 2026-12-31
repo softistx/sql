@@ -66,7 +66,6 @@ const tsconfig = (dir: string) => ({
 	compilerOptions: {
 		noEmit: true,
 		declaration: false,
-		declarationMap: false,
 		noUnusedLocals: false,
 		noUnusedParameters: false,
 		noPropertyAccessFromIndexSignature: false,

@@ -12,7 +12,7 @@
 		"typecheck:scripts": "bun check --no-script -p scripts/tsconfig.json",
 		"typecheck:bench": "bun check --no-script -p bench/tsconfig.json",
 		"check:docs": "bun run scripts/check-docs.ts",
-		"test": "bun run --filter './packages/*' test",
+		"test": "bun run --filter './packages/*' test && bun test ./scripts/",
 		"fix": "biome check",
 		"format": "biome format",
 		"lint": "biome lint && bun run lint:promises",

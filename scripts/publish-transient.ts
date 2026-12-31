@@ -31,6 +31,11 @@ const TRANSIENT_WORDS =
 const ALREADY_THERE =
 	/previously staged version|cannot publish over|previously published/i;
 
+/** Whether npmjs refused because the version is already there or staged. */
+export function isAlreadyPublished(output: string): boolean {
+	return ALREADY_THERE.test(output);
+}
+
 /**
  * An npmjs answer that a later attempt can change: "Failed to save packument"
  * (a publish sent while the previous package is still being processed), a 5xx
