@@ -110,7 +110,6 @@ export function aotProblems(
 		.map((path) => path.replace(/^package\//, ''))
 		.filter((path) => path.endsWith('.aot.ts'))
 		.map(
-			(path) =>
-				`${manifest['name']}: the tarball ships an AOT source: ${path}`,
+			(path) => `${manifest['name']}: the tarball ships an AOT source: ${path}`,
 		);
 }
