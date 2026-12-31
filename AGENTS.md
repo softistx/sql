@@ -33,6 +33,10 @@ issue #14, on the integration branch `feat/v1`.
 - Type checking is `bun check` (the `typecheck` script); no script is named
   `check`, which would shadow it. `bun.lock` is committed.
 - Imports carry no extension (`moduleResolution: bundler`).
+- The published `.d.ts` come from `Bun.build({ dts: true })` in `build.ts`,
+  never from `tsc`. `verify:artifacts` typechecks a consumer of the packed
+  tarball under `nodenext` and `bundler` with `skipLibCheck` off, from the
+  files in `packages/*/test/consumer/`.
 - No `snake_case` in identifiers or options; Biome holds it. Database names are
   mapped at the edge.
 - Files are split by responsibility, none grows large.

@@ -111,6 +111,16 @@ export const TSCONFIG = {
 	exclude: ['out'],
 };
 
+/** The same consumer, resolving as Node does. */
+export const NODENEXT = {
+	...TSCONFIG,
+	compilerOptions: {
+		...TSCONFIG.compilerOptions,
+		module: 'NodeNext',
+		moduleResolution: 'NodeNext',
+	},
+};
+
 function indent(text: string): string {
 	return text
 		.trim()
