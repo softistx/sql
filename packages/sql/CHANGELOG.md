@@ -1,5 +1,11 @@
 # @softistx/sql
 
+## 1.1.1
+
+### Patch Changes
+
+- [#71](https://github.com/softistx/sql/pull/71) [`b290427`](https://github.com/softistx/sql/commit/b290427b19ba18afb550917a427ec9440a77c6ae) Thanks [@SteveGT96](https://github.com/SteveGT96)! - The published types now resolve under `moduleResolution: NodeNext`: relative imports in the declarations carry their `.js` extension, so a consumer no longer gets `TS2834`, nor loses names to `any`, with `skipLibCheck` off or on. The package no longer ships declaration maps (`.d.ts.map`).
+
 ## 1.1.0
 
 ### Minor Changes

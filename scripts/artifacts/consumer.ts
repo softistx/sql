@@ -1,7 +1,13 @@
 import { existsSync } from 'node:fs';
 import { cp, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { type Emitted, installedTsc, NODENEXT, TSCONFIG, type Tsc } from './emit';
+import {
+	type Emitted,
+	installedTsc,
+	NODENEXT,
+	TSCONFIG,
+	type Tsc,
+} from './emit';
 import type { Pkg } from './packages';
 
 /**
@@ -32,9 +38,7 @@ export function diagnosticsOf(
 		const mine =
 			file === undefined ||
 			at === -1 ||
-			names.some((name) =>
-				file.slice(at).startsWith(`node_modules/${name}/`),
-			);
+			names.some((name) => file.slice(at).startsWith(`node_modules/${name}/`));
 		(mine ? ours : others).push(line);
 	}
 	return { ours, others };

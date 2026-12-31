@@ -97,18 +97,11 @@ export async function queries(): Promise<void> {
 		>
 	>;
 	type Joined = Expect<
-		Equal<
-			Expand<typeof joined>,
-			{ name: string; order: string | null }[]
-		>
+		Equal<Expand<typeof joined>, { name: string; order: string | null }[]>
 	>;
-	type Inserted = Expect<
-		Equal<typeof inserted.seenAt, Date | null>
-	>;
+	type Inserted = Expect<Equal<typeof inserted.seenAt, Date | null>>;
 	type Read = Expect<Equal<Row<typeof orders>['status'], 'draft' | 'paid'>>;
-	type Written = Expect<
-		Equal<Insert<typeof orders>['customerId'], string>
-	>;
+	type Written = Expect<Equal<Insert<typeof orders>['customerId'], string>>;
 	type Changed = Expect<
 		Equal<Update<typeof orders>['total'] extends string | undefined ? 1 : 0, 1>
 	>;
